@@ -1,6 +1,7 @@
 import data from 'emojibase-data/en/data.json' with { type: 'json' };
 import messages from 'emojibase-data/en/messages.json' with { type: 'json' };
 import { digest } from './security.js';
+import { matchesIfNoneMatch } from './http-cache.js';
 import { emojiSchema } from '../shared/models.js';
 
 function canonicalEmoji(emoji: string) {
@@ -68,32 +69,19 @@ export function emojiDataFiles(): readonly { file: string; contents: string }[] 
   return [...files.entries()].map(([file, item]) => ({ file, contents: item.contents }));
 }
 
-function matchesIfNoneMatch(header: string | null | undefined, etag: string): boolean {
-  if (!header) return false;
-  return header.split(',').some((candidate) => {
-    const token = candidate.trim();
-    if (token === '*') return true;
-    const normalized = token.startsWith('W/') ? token.slice(2) : token;
-    return normalized === etag;
-  });
-}
-
 export function emojiDataResponse(
   file: string,
   request?: { method?: string; headers?: Pick<Headers, 'get'> },
 ) {
   const item = files.get(file);
   if (!item) return Response.json({ error: 'Not found.' }, { status: 404 });
-  const headers = {
+  const contentHeaders = {
+    'Content-Type': `${item.type}; charset=utf-8`,
     ...emojiDataHeaders,
     ETag: item.etag,
   };
   if (matchesIfNoneMatch(request?.headers?.get('if-none-match'), item.etag))
-    return new Response(null, { status: 304, headers });
-  const contentHeaders = {
-    'Content-Type': `${item.type}; charset=utf-8`,
-    ...headers,
-  };
+    return new Response(null, { status: 304, headers: contentHeaders });
   if (request?.method === 'HEAD')
     return new Response(null, { status: 200, headers: contentHeaders });
   return new Response(item.contents, { headers: contentHeaders });

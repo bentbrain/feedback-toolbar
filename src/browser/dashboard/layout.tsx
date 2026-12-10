@@ -15,7 +15,6 @@ import {
   Loader2,
   ShieldCheck,
 } from 'lucide-react';
-import { z } from 'zod';
 import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { messageOf, request } from '../ui.js';
@@ -58,6 +57,11 @@ import { projectListSchema } from './models.js';
 import type { Account, ProjectWithRole } from './models.js';
 import { useSession } from './session.js';
 import { NewProject } from './new-project.js';
+import { parser, record } from '../lib/validate.js';
+
+const projectsEnvelopeSchema = parser((input) => ({
+  projects: projectListSchema.parse(record(input).projects),
+}));
 
 type View = 'feedback' | 'install' | 'appearance' | 'people' | 'agents' | 'account';
 const navigation: { id: View; label: string; icon: LucideIcon }[] = [
@@ -133,8 +137,7 @@ function DashboardContent() {
   const projectQuery = useQuery({
     queryKey: ['projects'],
     queryFn: async ({ signal }) =>
-      z.object({ projects: projectListSchema }).parse(await request('/api/projects', { signal }))
-        .projects,
+      projectsEnvelopeSchema.parse(await request('/api/projects', { signal })).projects,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });

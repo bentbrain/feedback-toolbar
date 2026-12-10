@@ -7,7 +7,6 @@ import {
   deliveryInputSchema,
   defaultTheme,
   emojiSchema,
-  installation,
   jobSchema,
   memberSchema,
   originSchema,
@@ -20,6 +19,7 @@ import {
   threadSchema,
 } from '../shared/models.js';
 import type { Credential, Project, Thread, User } from '../shared/models.js';
+import { installation } from '../shared/installation.js';
 import { digest, HttpError, requireValue, token } from './security.js';
 import type { DocumentStore } from './document-store.js';
 import { createAuthentication, connectionMetadata } from './auth.js';

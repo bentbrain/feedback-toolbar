@@ -9,7 +9,7 @@ export const deviceConnectionSchema = z.object({
   interval: z.number(),
   clientId: z.string(),
 });
-export const connectionSchema = z.object({
+const connectionSchema = z.object({
   token: z.string(),
   refreshToken: z.string(),
   clientId: z.string(),
@@ -22,7 +22,7 @@ const oauthResponseSchema = z.object({
   expires_in: z.number(),
   user: publicUserSchema.optional(),
 });
-export class ConnectionError extends Error {
+class ConnectionError extends Error {
   constructor(
     message: string,
     readonly terminal: boolean,
@@ -80,19 +80,4 @@ export async function exchangeConnection(
       ...(result.user ? { user: result.user } : {}),
     }),
   };
-}
-export async function revokeConnection(server: string, clientId: string, refreshToken: string) {
-  const origin = originSchema.parse(server);
-  const response = await fetch(`${origin}/api/auth/oauth2/revoke`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(30_000),
-    body: new URLSearchParams({
-      client_id: clientId,
-      token: refreshToken,
-      token_type_hint: 'refresh_token',
-    }),
-  });
-  if (!response.ok) throw new Error('Connection could not be revoked. Try again.');
 }

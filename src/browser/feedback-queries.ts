@@ -1,21 +1,21 @@
 import { useEffect } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { InfiniteData } from '@tanstack/react-query';
-import { z } from 'zod';
-import { publicJobSchema, threadSchema } from '../shared/models.js';
+import type { PublicJob } from '../shared/models.js';
+import {
+  jobEnvelopeSchema,
+  threadDetailSchema,
+  threadEnvelopeSchema,
+  threadPageSchema,
+} from './lib/schemas.js';
+import type { ThreadDetail, ThreadPage } from './lib/schemas.js';
 import { newestJob, newestThread } from './mutations.js';
 import { request } from './ui.js';
 
-const pageSchema = z.object({
-  threads: z.array(threadSchema),
-  jobs: z.array(publicJobSchema).default([]),
-  nextBefore: z.number().nullable(),
-});
-const detailSchema = z.object({ thread: threadSchema, jobs: z.array(publicJobSchema) });
-type FeedbackPage = z.infer<typeof pageSchema>;
+type FeedbackPage = ThreadPage;
 type FeedbackData = InfiniteData<FeedbackPage, number | null>;
-type Detail = z.infer<typeof detailSchema>;
-type Job = z.infer<typeof publicJobSchema>;
+type Detail = ThreadDetail;
+type Job = PublicJob;
 
 function mergeJobs(jobs: Job[]): Job[] {
   const merged = new Map<string, Job>();
@@ -46,7 +46,7 @@ export function useFeedback(
         params.set('before', String(pageParam));
         params.set('jobs', '0');
       }
-      const page = pageSchema.parse(
+      const page = threadPageSchema.parse(
         await request(`/api/projects/${projectId}/threads?${params}`, { signal }),
       );
       const known = client.getQueryData<FeedbackData>(listKey)?.pages ?? [];
@@ -69,7 +69,9 @@ export function useFeedback(
   const detail = useQuery({
     queryKey: detailKey,
     queryFn: async ({ signal }) => {
-      const incoming = detailSchema.parse(await request(`/api/threads/${activeId}`, { signal }));
+      const incoming = threadDetailSchema.parse(
+        await request(`/api/threads/${activeId}`, { signal }),
+      );
       const previous = client.getQueryData<Detail>(detailKey);
       return {
         thread: newestThread(incoming.thread, [previous?.thread ?? null]),
@@ -97,7 +99,7 @@ export function useFeedback(
     ...(feedback.data?.pages.flatMap((page) => page.jobs) ?? []),
   ]);
   const acceptThread = async (result: unknown) => {
-    const received = z.object({ thread: threadSchema }).parse(result).thread;
+    const received = threadEnvelopeSchema.parse(result).thread;
     if (received.projectId !== projectId) return;
     await Promise.all([
       client.cancelQueries({ queryKey: ['feedback', projectId] }),
@@ -139,9 +141,7 @@ export function useFeedback(
     }
   };
   const acceptJob = async (result: unknown) => {
-    const response = z
-      .object({ job: publicJobSchema, thread: threadSchema.optional() })
-      .parse(result);
+    const response = jobEnvelopeSchema.parse(result);
     if (response.thread) await acceptThread({ thread: response.thread });
     const received = response.job;
     await Promise.all([

@@ -4,8 +4,13 @@ import { d1Store } from './d1-store.js';
 import { originSchema } from '../shared/models.js';
 import { digest } from './security.js';
 import { verifiedProxyIp } from './proxy-signature.js';
+import { compactDemoHtml, demoResponse } from './http-cache.js';
+import type { CachedHtmlEntry } from './http-cache.js';
 import demo from '../../public/demo.html';
 import dashboard from '../../dist/dashboard/client/index.html';
+
+const compactDemo = compactDemoHtml(demo);
+const demoCache = new Map<string, CachedHtmlEntry>();
 
 interface Bindings {
   DB: D1Database;
@@ -28,15 +33,7 @@ export default {
       );
     const url = originSchema.parse(env.FEEDBACK_URL);
     const incoming = new URL(request.url);
-    if (incoming.pathname === '/example')
-      return new Response(demo.replaceAll('__FEEDBACK_URL__', url), {
-        headers: {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-store',
-          'Referrer-Policy': 'no-referrer',
-          'X-Content-Type-Options': 'nosniff',
-        },
-      });
+    if (incoming.pathname === '/example') return demoResponse(request, compactDemo, url, demoCache);
     // Vercel proxies browser paths to this Worker. Public URLs always use the configured UI origin.
     const headers = new Headers(request.headers);
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);

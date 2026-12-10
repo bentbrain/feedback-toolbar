@@ -35,6 +35,8 @@ async function proxy(request: Request): Promise<Response> {
       'cookie',
       'content-type',
       'idempotency-key',
+      'if-none-match',
+      'if-modified-since',
       'x-feedback-project',
       'x-feedback-origin',
       'origin',
@@ -94,7 +96,9 @@ async function proxy(request: Request): Promise<Response> {
       'keep-alive',
     ])
       responseHeaders.delete(name);
-    return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+    const responseBody = [204, 205, 304].includes(upstream.status) ? null : upstream.body;
+    if (responseBody === null && upstream.body) void upstream.body.cancel();
+    return new Response(responseBody, { status: upstream.status, headers: responseHeaders });
   } catch {
     return Response.json(
       { error: 'The feedback service is unavailable.' },

@@ -24,6 +24,7 @@ import { digest, HttpError, requireValue, token } from './security.js';
 import type { DocumentStore } from './document-store.js';
 import { createAuthentication, connectionMetadata } from './auth.js';
 import { emojiDataResponse } from './emoji-data.js';
+import { computeEtag, matchesIfNoneMatch } from './http-cache.js';
 import type { AuthenticationOptions } from './auth.js';
 
 interface Options {
@@ -38,8 +39,9 @@ interface Options {
   dashboard?: string;
 }
 interface Environment {
-  Variables: { principal: Credential; user: User; nonce: string; requestId: string };
+  Variables: { principal: Credential; user: User; requestId: string };
 }
+const staticCsp = "default-src 'none'; connect-src 'self'; frame-ancestors 'none'";
 const now = () => new Date().toISOString();
 function boundedThread(value: unknown): Thread {
   const thread = threadSchema.parse(value);
@@ -68,6 +70,23 @@ export function createApp(options: Options) {
         .parse(options.assetVersion)}/`
     : '/';
   const app = new Hono<Environment>();
+  const conditionalJson = (
+    c: import('hono').Context<Environment>,
+    data: unknown,
+    {
+      cacheControl = 'private, no-cache',
+      authScoped = true,
+    }: { cacheControl?: string; authScoped?: boolean } = {},
+  ) => {
+    const body = JSON.stringify(data);
+    const etag = computeEtag(body);
+    c.header('Content-Type', 'application/json; charset=utf-8');
+    c.header('Cache-Control', cacheControl);
+    c.header('ETag', etag);
+    if (authScoped) c.header('Vary', 'Origin, Cookie, Authorization');
+    if (matchesIfNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
+    return c.body(body);
+  };
 
   const limit = (key: string, max: number) => store.limit(key, max);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
@@ -339,15 +358,10 @@ export function createApp(options: Options) {
     c.header('Referrer-Policy', 'no-referrer');
     c.header('Cache-Control', 'no-store');
     c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    const nonce = token();
-    c.set('nonce', nonce);
     const requestId = randomUUID();
     c.set('requestId', requestId);
     c.header('X-Request-ID', requestId);
-    c.header(
-      'Content-Security-Policy',
-      `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
-    );
+    c.header('Content-Security-Policy', staticCsp);
     if (['POST', 'PATCH', 'DELETE', 'PUT'].includes(c.req.method)) {
       const origin = c.req.header('Origin');
       if (origin && origin !== url)
@@ -370,13 +384,17 @@ export function createApp(options: Options) {
     return c.newResponse(response.body, response);
   });
   app.get('/api/config', (c) =>
-    c.json({
-      url,
-      demoUrl,
-      allowSignup: local && options.allowSignup !== false,
-      github: !local || Boolean(options.authentication?.github),
-      localPassword: auth.options.emailAndPassword.enabled,
-    }),
+    conditionalJson(
+      c,
+      {
+        url,
+        demoUrl,
+        allowSignup: local && options.allowSignup !== false,
+        github: !local || Boolean(options.authentication?.github),
+        localPassword: auth.options.emailAndPassword.enabled,
+      },
+      { authScoped: false },
+    ),
   );
   // Only these maintained endpoints are exposed. Registration and key administration remain server-only.
   app.all('/api/auth/*', async (c, next) => {
@@ -501,7 +519,11 @@ export function createApp(options: Options) {
     const project = requireValue(await store.get('projects', c.req.param('id'), projectSchema));
     if (!project.origins.includes(c.req.query('origin') ?? ''))
       throw new HttpError(403, 'Website origin is not registered.');
-    return c.json({ id: project.id, name: project.name, theme: project.theme });
+    return conditionalJson(
+      c,
+      { id: project.id, name: project.name, theme: project.theme },
+      { authScoped: false },
+    );
   });
   app.use('/api/*', async (c, next) => {
     if (
@@ -530,7 +552,10 @@ export function createApp(options: Options) {
     await next();
   });
   app.get('/api/me', (c) =>
-    c.json({ user: publicUserSchema.parse(c.get('user')), kind: c.get('principal').kind }),
+    conditionalJson(c, {
+      user: publicUserSchema.parse(c.get('user')),
+      kind: c.get('principal').kind,
+    }),
   );
   app.get('/api/account/connections', async (c) => {
     if (c.get('principal').kind !== 'session')
@@ -549,7 +574,7 @@ export function createApp(options: Options) {
         ...connectionMetadata.parse(JSON.parse(row.metadata)),
       };
     });
-    return c.json({ connections });
+    return conditionalJson(c, { connections });
   });
   app.delete('/api/account/connections/:clientId', async (c) => {
     if (c.get('principal').kind !== 'session')
@@ -653,13 +678,15 @@ export function createApp(options: Options) {
       userId: principal.userId,
       ...(principal.projectId ? { projectId: principal.projectId } : {}),
     });
+    const openCounts = await store.openThreadCounts(memberships.map((member) => member.projectId));
     const projects = await Promise.all(
       memberships.map(async (member) => ({
         ...requireValue(await store.get('projects', member.projectId, projectSchema)),
         role: member.role,
+        openThreadCount: openCounts.get(member.projectId) ?? 0,
       })),
     );
-    return c.json({ projects });
+    return conditionalJson(c, { projects });
   });
   app.post('/api/projects', async (c) => {
     const principal = c.get('principal');
@@ -732,10 +759,10 @@ export function createApp(options: Options) {
     return c.json({ project, installation: installation(project, url) }, 201);
   });
   app.get('/api/projects/:id', async (c) =>
-    c.json({ project: await access(c.get('principal'), c.req.param('id')) }),
+    conditionalJson(c, { project: await access(c.get('principal'), c.req.param('id')) }),
   );
   app.get('/api/projects/:id/installation', async (c) =>
-    c.json(installation(await access(c.get('principal'), c.req.param('id')), url)),
+    conditionalJson(c, installation(await access(c.get('principal'), c.req.param('id')), url)),
   );
   app.patch('/api/projects/:id', async (c) => {
     const project = await access(c.get('principal'), c.req.param('id'), true, true);
@@ -749,7 +776,7 @@ export function createApp(options: Options) {
   app.get('/api/projects/:id/members', async (c) => {
     const project = await access(c.get('principal'), c.req.param('id'));
     const members = await store.query('members', memberSchema, { projectId: project.id });
-    return c.json({
+    return conditionalJson(c, {
       members: await Promise.all(
         members.map(async (member) => ({ ...member, user: await findUser(member.userId) })),
       ),
@@ -792,7 +819,7 @@ export function createApp(options: Options) {
   });
   app.get('/api/projects/:id/credentials', async (c) => {
     const project = await access(c.get('principal'), c.req.param('id'), false, true);
-    return c.json({
+    return conditionalJson(c, {
       credentials: (
         await store.query('credentials', credentialSchema, { projectId: project.id })
       ).map(({ id, name, expiresAt, createdAt }) => ({ id, name, expiresAt, createdAt })),
@@ -886,8 +913,12 @@ export function createApp(options: Options) {
   });
   app.get('/api/projects/:id/threads', async (c) => {
     const project = await access(c.get('principal'), c.req.param('id'));
-    const cursor = z.coerce.number().int().min(0).default(0).parse(c.req.query('cursor'));
-    const events = await store.events(project.id, cursor);
+    const includeEvents = z.enum(['0', '1']).optional().parse(c.req.query('events')) !== '0';
+    const includeJobs = z.enum(['0', '1']).optional().parse(c.req.query('jobs')) !== '0';
+    const cursor = includeEvents
+      ? z.coerce.number().int().min(0).default(0).parse(c.req.query('cursor'))
+      : 0;
+    const events = includeEvents ? await store.events(project.id, cursor) : undefined;
     const before = z.coerce
       .number()
       .int()
@@ -928,13 +959,12 @@ export function createApp(options: Options) {
     };
     const page = await store.page('threads', project.id, threadSchema, before, filters);
     const threads = await store.withFeedbackState(page.items);
-    const jobs = (await projectJobs(project.id)).map(publicJob);
-    return c.json({
+    const jobs = includeJobs ? (await projectJobs(project.id)).map(publicJob) : undefined;
+    return conditionalJson(c, {
       threads,
-      jobs,
+      ...(jobs !== undefined ? { jobs } : {}),
       nextBefore: page.nextBefore,
-      events,
-      cursor: events.at(-1)?.seq ?? cursor,
+      ...(events !== undefined ? { events, cursor: events.at(-1)?.seq ?? cursor } : {}),
     });
   });
   app.post('/api/projects/:id/threads', async (c) => {
@@ -969,7 +999,7 @@ export function createApp(options: Options) {
   app.get('/api/threads/:id', async (c) => {
     const thread = requireValue(await store.get('threads', c.req.param('id'), threadSchema));
     await access(c.get('principal'), thread.projectId);
-    return c.json({
+    return conditionalJson(c, {
       thread: await publicThread(thread),
       jobs: (
         await store.query(
@@ -1162,7 +1192,7 @@ export function createApp(options: Options) {
   app.get('/api/projects/:id/work', async (c) => {
     await access(c.get('principal'), c.req.param('id'));
     const jobs = (await projectJobs(c.req.param('id'))).map(publicJob);
-    return c.json({ jobs });
+    return conditionalJson(c, { jobs });
   });
   app.post('/api/projects/:id/work/claim', async (c) => {
     const input = z
@@ -1439,21 +1469,55 @@ export function createApp(options: Options) {
   });
 
   const html = (title: string, entry: string, css: string, nonce: string) =>
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csp-nonce" content="${nonce}"><title>${title}</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="${assetPrefix}${css}"></head><body><div id="app"></div><script type="module" src="${assetPrefix}${entry}"></script></body></html>`;
-  for (const [path, file, type] of [
-    ['/toolbar.js', 'dist/toolbar.js', 'text/javascript'],
-    ['/embed.js', 'dist/embed.js', 'text/javascript'],
-    ['/embed-module.js', 'dist/embed-module.js', 'text/javascript'],
-    ['/styles.css', 'dist/styles.css', 'text/css'],
-    ['/icon.svg', 'assets/icon.svg', 'image/svg+xml'],
-  ]) {
-    if (!path || !file || !type) continue;
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csp-nonce" content="${nonce}"><title>${title}</title><link rel="stylesheet" href="${assetPrefix}${css}"></head><body><div id="app"></div><script type="module" src="${assetPrefix}${entry}"></script></body></html>`;
+  const staticAssets: readonly {
+    path: string;
+    file: string;
+    type: string;
+    cacheControl: string;
+  }[] = [
+    {
+      path: '/toolbar.js',
+      file: 'dist/toolbar.js',
+      type: 'text/javascript',
+      cacheControl: 'public, max-age=0, must-revalidate',
+    },
+    {
+      path: '/embed.js',
+      file: 'dist/embed.js',
+      type: 'text/javascript',
+      cacheControl: 'public, max-age=300',
+    },
+    {
+      path: '/embed-module.js',
+      file: 'dist/embed-module.js',
+      type: 'text/javascript',
+      cacheControl: 'public, max-age=300',
+    },
+    {
+      path: '/styles.css',
+      file: 'dist/styles.css',
+      type: 'text/css',
+      cacheControl: 'public, max-age=0, must-revalidate',
+    },
+    {
+      path: '/icon.svg',
+      file: 'assets/icon.svg',
+      type: 'image/svg+xml',
+      cacheControl: 'public, max-age=86400',
+    },
+  ];
+  for (const { path, file, type, cacheControl } of staticAssets) {
     app.get(path, async (c) => {
+      if (!options.asset) return c.notFound();
+      const bytes = await options.asset(file);
+      const etag = computeEtag(bytes);
       c.header('Content-Type', type);
+      c.header('Cache-Control', cacheControl);
+      c.header('ETag', etag);
       if (path.startsWith('/embed')) c.header('Cross-Origin-Resource-Policy', 'cross-origin');
-      return options.asset
-        ? c.body(new TextDecoder().decode(await options.asset(file)))
-        : c.notFound();
+      if (matchesIfNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
+      return c.body(new Uint8Array(bytes));
     });
   }
   const dashboardAsset = async (c: import('hono').Context<Environment>) => {
@@ -1475,7 +1539,11 @@ export function createApp(options: Options) {
           : 'font/woff';
     try {
       const contents = await options.asset(`dist/dashboard/client/dashboard-assets/${file}`);
+      const etag = computeEtag(contents);
       c.header('Content-Type', type);
+      c.header('Cache-Control', 'public, max-age=31536000, immutable');
+      c.header('ETag', etag);
+      if (matchesIfNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
       return c.body(new Uint8Array(contents));
     } catch (failure) {
       if (failure instanceof Error && 'code' in failure && failure.code === 'ENOENT')
@@ -1492,11 +1560,12 @@ export function createApp(options: Options) {
     const parentOrigin = c.req.query('origin') ?? '';
     if (!project.origins.includes(parentOrigin))
       throw new HttpError(403, 'This website is not registered for the toolbar.');
+    const nonce = token();
     c.header(
       'Content-Security-Policy',
-      `default-src 'self'; script-src 'self'; style-src 'self' 'nonce-${c.get('nonce')}'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'self'`,
+      `default-src 'self'; script-src 'self'; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'self'`,
     );
-    return c.html(html('Feedback toolbar', 'toolbar.js', 'styles.css', c.get('nonce')));
+    return c.html(html('Feedback toolbar', 'toolbar.js', 'styles.css', nonce));
   });
   const dashboard = (nonce: string) => options.dashboard?.replaceAll('__FEEDBACK_NONCE__', nonce);
   for (const path of [
@@ -1510,7 +1579,13 @@ export function createApp(options: Options) {
     '/auth',
   ]) {
     app.get(path, (c) => {
-      const document = dashboard(c.get('nonce'));
+      if (!options.dashboard) return c.notFound();
+      const nonce = token();
+      c.header(
+        'Content-Security-Policy',
+        `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+      );
+      const document = dashboard(nonce);
       return document ? c.html(document) : c.notFound();
     });
   }

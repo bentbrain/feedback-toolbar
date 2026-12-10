@@ -159,6 +159,30 @@ export class DocumentStore {
       unsubmittedMessageCount: counts.get(thread.id) ?? 0,
     }));
   }
+  async openThreadCounts(projectIds: string[]): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (!projectIds.length) return counts;
+    // Stay well below Cloudflare D1's 100 bound SQL parameter limit per statement.
+    const batchSize = 50;
+    for (let index = 0; index < projectIds.length; index += batchSize) {
+      const batch = projectIds.slice(index, index + batchSize);
+      const rows = (
+        await this.database.execute({
+          sql: `SELECT json_extract(data,'$.projectId') AS projectId, COUNT(*) AS count
+            FROM documents
+            WHERE kind='threads'
+              AND json_extract(data,'$.status')='open'
+              AND json_extract(data,'$.projectId') IN (${batch.map(() => '?').join(',')})
+            GROUP BY json_extract(data,'$.projectId')`,
+          params: batch,
+        })
+      ).rows.map((row) =>
+        z.object({ projectId: z.string(), count: z.number().int().nonnegative() }).parse(row),
+      );
+      for (const row of rows) counts.set(row.projectId, row.count);
+    }
+    return counts;
+  }
   write(kind: string, id: string, value: unknown, insert = false): Statement {
     return {
       sql: insert

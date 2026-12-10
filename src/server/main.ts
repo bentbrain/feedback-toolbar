@@ -7,6 +7,9 @@ import { Store } from './store.js';
 import { originSchema } from '../shared/models.js';
 import { readRegularFile, replaceFile } from '../shared/files.js';
 import { token } from './security.js';
+import { withCompression } from './compression.js';
+import { compactDemoHtml, demoResponse } from './http-cache.js';
+import type { CachedHtmlEntry } from './http-cache.js';
 
 const port = Number(process.env.PORT ?? 4310);
 const demoPort = Number(process.env.DEMO_PORT ?? 4311);
@@ -51,19 +54,23 @@ const app = createApp({
   dashboard: await readFile('dist/dashboard/client/index.html', 'utf8'),
 });
 const server = serve({
-  fetch: (request, env) => {
+  fetch: withCompression((request, env) => {
     const headers = new Headers(request.headers);
     headers.set('x-feedback-client-ip', env.incoming.socket.remoteAddress ?? '127.0.0.1');
     return app.fetch(new Request(request, { headers }));
-  },
+  }),
   port,
   hostname: host,
 });
+const compactDemo = compactDemoHtml(await readFile('public/demo.html', 'utf8'));
+const demoCache = new Map<string, CachedHtmlEntry>();
 const demo = new Hono();
-demo.get('/', async (c) =>
-  c.html((await readFile('public/demo.html', 'utf8')).replaceAll('__FEEDBACK_URL__', url)),
-);
-const example = serve({ fetch: demo.fetch, port: demoPort, hostname: host });
+demo.get('/', (c) => demoResponse(c.req.raw, compactDemo, url, demoCache));
+const example = serve({
+  fetch: withCompression((request) => demo.fetch(request)),
+  port: demoPort,
+  hostname: host,
+});
 console.log(
   `Feedback service: ${url}\nExample website: ${demoUrl}\nDatabase: ${directory}/feedback.db`,
 );

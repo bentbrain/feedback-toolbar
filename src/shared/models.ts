@@ -244,6 +244,7 @@ export type Project = z.infer<typeof projectSchema>;
 export type Thread = z.infer<typeof threadSchema>;
 export type Credential = z.infer<typeof credentialSchema>;
 export type User = z.infer<typeof publicUserSchema>;
+export type PublicJob = z.infer<typeof publicJobSchema>;
 
 function escapeHtml(value: string): string {
   return value.replace(

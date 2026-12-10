@@ -7,7 +7,9 @@ import { formInput, messageOf, request } from '../../ui.js';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
 import { Badge } from '../../components/ui/badge.js';
-import { Choice, PageHeading, Person, Section } from '../../components/common.js';
+import { Choice } from '../../components/choice.js';
+import { PageHeading, Section } from '../../components/dashboard-ui.js';
+import { Person } from '../../components/person.js';
 
 import { memberListSchema } from '../models.js';
 import type { ProjectWithRole } from '../models.js';

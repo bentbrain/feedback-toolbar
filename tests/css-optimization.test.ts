@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { compile } from '@tailwindcss/node';
 import { Scanner } from '@tailwindcss/oxide';
+import { build } from 'esbuild';
 import { buildToolbarStyles, findGeistMonoAsset } from '../scripts/build.js';
 
 const dashboardAssetsDir = 'dist/dashboard/client/dashboard-assets';
@@ -39,8 +40,29 @@ void test('toolbar and dashboard stylesheets disable repo-wide Tailwind scanning
   assert.equal(toolbarCompiler.root, 'none');
   const toolbarFiles = new Scanner({ sources: toolbarCompiler.sources }).files;
   assert.ok(toolbarFiles.length > 0);
+  const toolbarBundle = await build({
+    entryPoints: ['src/browser/toolbar.tsx'],
+    bundle: true,
+    write: false,
+    metafile: true,
+    platform: 'browser',
+    format: 'esm',
+    logLevel: 'silent',
+  });
+  const toolbarComponents = Object.keys(toolbarBundle.metafile.inputs).filter((input) =>
+    input.startsWith('src/browser/components/'),
+  );
+  assert.ok(toolbarComponents.length > 0);
+  for (const component of toolbarComponents)
+    assert.ok(
+      toolbarFiles.includes(resolve(component)),
+      `Toolbar CSS should scan ${component}, which the toolbar imports`,
+    );
   for (const excluded of [
     '/dashboard/',
+    '/brand.tsx',
+    '/choice.tsx',
+    '/dashboard-ui.tsx',
     '/sidebar.tsx',
     '/dialog.tsx',
     '/sheet.tsx',

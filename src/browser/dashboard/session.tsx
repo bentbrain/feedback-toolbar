@@ -9,9 +9,9 @@ import { applyTheme, formInput, messageOf, request } from '../ui.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
 import { Card } from '../components/ui/card.js';
-import { TooltipProvider } from '../components/ui/tooltip.js';
 import { Toaster } from '../components/ui/sonner.js';
-import { Brand, Empty } from '../components/common.js';
+import { Brand } from '../components/brand.js';
+import { Empty } from '../components/empty.js';
 
 import { createContext, useContext } from 'react';
 import type { Account } from './models.js';
@@ -417,7 +417,7 @@ export function SessionBoundary() {
       })
       .catch((failure: unknown) => toast.error(messageOf(failure)));
   return (
-    <TooltipProvider>
+    <>
       <Toaster position="bottom-center" richColors />
       {error ? (
         <Empty title="Couldn't open Feedback." description={error} />
@@ -440,6 +440,6 @@ export function SessionBoundary() {
           <Outlet />
         </SessionContext.Provider>
       )}
-    </TooltipProvider>
+    </>
   );
 }

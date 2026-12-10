@@ -40,14 +40,11 @@ import { Textarea } from './components/ui/textarea.js';
 import { Label } from './components/ui/label.js';
 import { TooltipProvider } from './components/ui/tooltip.js';
 import { Toaster } from './components/ui/sonner.js';
-import {
-  Conversation,
-  Empty,
-  IconAction,
-  JobBadge,
-  UnsubmittedFeedback,
-} from './components/common.js';
-import type { Work } from './components/common.js';
+import { Conversation } from './components/conversation.js';
+import { Empty } from './components/empty.js';
+import { IconAction } from './components/icon-action.js';
+import { JobBadge, UnsubmittedFeedback } from './components/work-badges.js';
+import type { Work } from './components/work-badges.js';
 import { ConnectionError, deviceConnectionSchema, exchangeConnection } from '../shared/oauth.js';
 import { boundedMessage, maxPins } from './pin-protocol.js';
 import type { ToolbarBootContext } from './toolbar-boot.js';

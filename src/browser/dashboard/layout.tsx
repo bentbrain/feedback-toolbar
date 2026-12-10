@@ -48,7 +48,10 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from '../components/ui/dropdown-menu.js';
-import { Brand, Choice, Empty, Person } from '../components/common.js';
+import { Brand } from '../components/brand.js';
+import { Choice } from '../components/choice.js';
+import { Empty } from '../components/empty.js';
+import { Person } from '../components/person.js';
 
 import { createContext, useContext } from 'react';
 import { projectListSchema } from './models.js';

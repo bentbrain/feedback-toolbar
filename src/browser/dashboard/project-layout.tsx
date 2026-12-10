@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import { Outlet } from 'react-router';
 import { Plus } from 'lucide-react';
 import { Button } from '../components/ui/button.js';
-import { Empty } from '../components/common.js';
+import { Empty } from '../components/empty.js';
 import { useDashboard } from './layout.js';
 import type { ProjectWithRole } from './models.js';
 

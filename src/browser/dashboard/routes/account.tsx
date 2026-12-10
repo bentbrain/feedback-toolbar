@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { toast } from 'sonner';
 import { messageOf, request } from '../../ui.js';
 import { Button } from '../../components/ui/button.js';
-import { PageHeading, Section } from '../../components/common.js';
+import { PageHeading, Section } from '../../components/dashboard-ui.js';
 
 const accountConnectionsSchema = z.object({
   connections: z.array(

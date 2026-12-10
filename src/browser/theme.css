@@ -1,0 +1,162 @@
+@import 'tailwindcss' source(none);
+@import 'tw-animate-css';
+@import 'sonner/dist/styles.css';
+@custom-variant dark (&:is(.dark *));
+@theme inline {
+  --font-sans: 'Geist Mono', ui-monospace, monospace;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+:root,
+[data-mode='light'] {
+  font-family: 'Geist Mono', ui-monospace, monospace;
+  font-synthesis: none;
+  color-scheme: light;
+  --background: #fff;
+  --foreground: var(--primary);
+  --card: #fff;
+  --card-foreground: var(--foreground);
+  --popover: #fff;
+  --popover-foreground: var(--foreground);
+  --primary: #0647ff;
+  --primary-foreground: #fff;
+  --secondary: #eef2ff;
+  --secondary-foreground: var(--foreground);
+  --muted: #f5f6fa;
+  --muted-foreground: #526080;
+  --accent: #eef2ff;
+  --accent-foreground: var(--foreground);
+  --destructive: #b42318;
+  --border: var(--primary);
+  --input: var(--primary);
+  --ring: var(--primary);
+  --radius: 0px;
+}
+.dark {
+  color-scheme: dark;
+  --background: #000;
+  --card: #000;
+  --popover: #000;
+  --primary: #2870ff;
+  --secondary: #000;
+  --muted: #000;
+  --muted-foreground: #a2aec8;
+  --accent: #000;
+  --destructive: #ff8b85;
+}
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    margin: 0;
+    text-transform: lowercase;
+  }
+  button,
+  [role='button'] {
+    cursor: pointer;
+  }
+  button,
+  [role='button'] {
+    text-transform: uppercase;
+  }
+  input,
+  textarea,
+  code,
+  pre,
+  [data-feedback-content] {
+    text-transform: none;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+@layer utilities {
+  .eyebrow {
+    @apply text-[10px] font-semibold tracking-[.16em] uppercase text-muted-foreground;
+  }
+}
+[data-density='compact'] {
+  --spacing: 0.22rem;
+}
+@media (pointer: coarse) {
+  [data-touch-target],
+  [data-slot='input'] {
+    min-height: 44px;
+  }
+  [data-touch-target][data-size^='icon'] {
+    min-width: 44px;
+  }
+  /* Keep editable text large enough to avoid focus zoom on mobile Safari. */
+  [data-slot='input'],
+  [data-slot='textarea'],
+  [data-slot='emoji-picker-search'] {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.toaster[data-sonner-toaster] {
+  font-family: var(--font-mono);
+  --normal-bg: var(--card);
+  --normal-text: var(--card-foreground);
+  --normal-border: var(--border);
+  --normal-bg-hover: var(--accent);
+  --normal-border-hover: var(--border);
+  --border-radius: var(--radius);
+}
+.toaster [data-sonner-toast].cn-toast {
+  font-family: var(--font-mono);
+  background: var(--card);
+  color: var(--card-foreground);
+  border-color: var(--border);
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+.toaster [data-sonner-toast].cn-toast [data-description] {
+  color: var(--muted-foreground);
+}
+.toaster [data-sonner-toast].cn-toast [data-icon] {
+  color: var(--primary);
+}
+.toaster [data-sonner-toast].cn-toast[data-type='error'] [data-icon] {
+  color: var(--destructive);
+}
+.toaster [data-sonner-toast].cn-toast [data-button],
+.toaster [data-sonner-toast].cn-toast [data-close-button] {
+  font-family: inherit;
+  border-radius: var(--radius);
+}

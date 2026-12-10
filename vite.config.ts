@@ -50,6 +50,7 @@ export default defineConfig(({ command }) => ({
         '/embed-module.js',
         '/toolbar.js',
         '/styles.css',
+        '/dashboard-assets',
         '/icon.svg',
         '/health',
       ].map((path) => [path, { target: `http://127.0.0.1:${apiPort}` }]),

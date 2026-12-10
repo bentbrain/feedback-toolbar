@@ -16,14 +16,11 @@ import {
   DialogTitle,
 } from '../../components/ui/dialog.js';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.js';
-import {
-  Conversation,
-  Empty,
-  JobBadge,
-  PageHeading,
-  Person,
-  UnsubmittedFeedback,
-} from '../../components/common.js';
+import { Conversation } from '../../components/conversation.js';
+import { Empty } from '../../components/empty.js';
+import { JobBadge, UnsubmittedFeedback } from '../../components/work-badges.js';
+import { PageHeading } from '../../components/dashboard-ui.js';
+import { Person } from '../../components/person.js';
 
 import { useProject } from '../project-layout.js';
 

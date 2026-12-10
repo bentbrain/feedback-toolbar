@@ -1,7 +1,11 @@
 @import './theme.css';
 @source './toolbar.tsx';
-@source './components/common.tsx';
+@source './components/conversation.tsx';
+@source './components/empty.tsx';
+@source './components/icon-action.tsx';
 @source './components/message-reactions.tsx';
+@source './components/person.tsx';
+@source './components/work-badges.tsx';
 @source './components/ui/avatar.tsx';
 @source './components/ui/badge.tsx';
 @source './components/ui/button.tsx';

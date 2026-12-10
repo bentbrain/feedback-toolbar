@@ -8,7 +8,7 @@ import {
   useRouteError,
 } from 'react-router';
 import { Loader2 } from 'lucide-react';
-import { Empty } from '../components/common.js';
+import { Empty } from '../components/empty.js';
 import { SessionBoundary } from './session.js';
 import styles from './dashboard.css?url';
 

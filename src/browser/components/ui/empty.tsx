@@ -1,6 +1,6 @@
 import type * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { cn } from 'cn';
+import { cn } from '../../lib/utils.js';
 
 function Empty({ className, ...props }: React.ComponentProps<'div'>) {
   return (

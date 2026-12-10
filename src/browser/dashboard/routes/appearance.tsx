@@ -10,7 +10,9 @@ import { Input } from '../../components/ui/input.js';
 import { Label } from '../../components/ui/label.js';
 import { Card } from '../../components/ui/card.js';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.js';
-import { Choice, PageHeading, Person, Section } from '../../components/common.js';
+import { Choice } from '../../components/choice.js';
+import { PageHeading, Section } from '../../components/dashboard-ui.js';
+import { Person } from '../../components/person.js';
 
 import type { ProjectWithRole } from '../models.js';
 import { useProject } from '../project-layout.js';

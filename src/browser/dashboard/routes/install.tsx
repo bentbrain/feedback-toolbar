@@ -5,7 +5,7 @@ import { installation } from '../../../shared/models.js';
 import { messageOf } from '../../ui.js';
 import { Button } from '../../components/ui/button.js';
 import { Textarea } from '../../components/ui/textarea.js';
-import { Code, PageHeading, Section } from '../../components/common.js';
+import { Code, PageHeading, Section } from '../../components/dashboard-ui.js';
 
 import type { ProjectWithRole } from '../models.js';
 import { Field, Step } from '../fields.js';

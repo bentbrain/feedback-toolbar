@@ -6,7 +6,9 @@ import { toast } from 'sonner';
 import { formInput, messageOf, request } from '../../ui.js';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
-import { Code, Empty, PageHeading, Person, Section } from '../../components/common.js';
+import { Code, PageHeading, Section } from '../../components/dashboard-ui.js';
+import { Empty } from '../../components/empty.js';
+import { Person } from '../../components/person.js';
 
 import { agentListSchema } from '../models.js';
 import type { ProjectWithRole } from '../models.js';

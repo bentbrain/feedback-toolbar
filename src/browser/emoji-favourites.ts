@@ -1,8 +1,15 @@
-import { z } from 'zod';
-import { emojiSchema } from '../shared/models.js';
+import { array, emoji, number, parser, record } from './lib/validate.js';
 
-const historySchema = z.array(z.object({ emoji: emojiSchema, count: z.number().int().positive() }));
-type History = z.infer<typeof historySchema>;
+type History = { emoji: string; count: number }[];
+const historySchema = parser<History>((input) =>
+  array(input, (item) => {
+    const entry = record(item);
+    return {
+      emoji: emoji(entry.emoji),
+      count: number(entry.count, { int: true, positive: true }),
+    };
+  }),
+);
 const memory = new Map<string, History>();
 const memoryOnly = new Set<string>();
 const storageKey = (actorId: string) => `feedback-emoji-favourites-v1:${actorId}`;

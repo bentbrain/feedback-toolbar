@@ -19,18 +19,33 @@ import {
   Loader2,
   MapPin,
 } from 'lucide-react';
-import { z } from 'zod';
 import { toast } from 'sonner';
+import type { Context, Theme, Thread, User } from '../shared/models.js';
 import {
   contextSchema,
   defaultTheme,
+  jobEnvelopeSchema,
   projectSchema,
-  publicJobSchema,
   publicUserSchema,
+  themeOverridesSchema,
   themeSchema,
+  threadDetailSchema,
+  threadEnvelopeSchema,
+  threadPageSchema,
   threadSchema,
-} from '../shared/models.js';
-import type { Theme, Thread } from '../shared/models.js';
+} from './lib/schemas.js';
+import type { ThemeOverrides } from './lib/schemas.js';
+import {
+  array,
+  boolean,
+  literal,
+  nullable,
+  number,
+  oneOf,
+  parser,
+  record,
+  string,
+} from './lib/validate.js';
 import { createConnectionStore } from './connection-store.js';
 import { newestJob, newestThread, requestWork, useMutationState } from './mutations.js';
 import { ApiError, applyTheme, messageOf, relativeTime, request, rootElement } from './ui.js';
@@ -45,7 +60,7 @@ import { Empty } from './components/empty.js';
 import { IconAction } from './components/icon-action.js';
 import { JobBadge, UnsubmittedFeedback } from './components/work-badges.js';
 import type { Work } from './components/work-badges.js';
-import { ConnectionError, deviceConnectionSchema, exchangeConnection } from '../shared/oauth.js';
+import { ConnectionError, deviceConnectionSchema, exchangeConnection } from './oauth.js';
 import { boundedMessage, maxPins } from './pin-protocol.js';
 import type { ToolbarBootContext } from './toolbar-boot.js';
 
@@ -66,16 +81,57 @@ function applyToolbarTheme(theme: Theme) {
   };
   send({ type: 'feedback:theme', theme: rendered, ...rendered });
 }
-const publicProjectSchema = z.object({ name: z.string(), theme: themeSchema });
-const themeOverridesSchema = z
-  .object({
-    mode: themeSchema.shape.mode.unwrap().optional(),
-    accent: themeSchema.shape.accent.unwrap().optional(),
-    radius: themeSchema.shape.radius.unwrap().optional(),
-    density: themeSchema.shape.density.unwrap().optional(),
-    placement: themeSchema.shape.placement.unwrap().optional(),
-  })
-  .strict();
+const publicProjectSchema = parser((input) => {
+  const data = record(input);
+  return { name: string(data.name), theme: themeSchema.parse(data.theme) };
+});
+const threadBatchSchema = parser((input) => ({
+  threads: array(record(input).threads, threadSchema.parse),
+}));
+const olderThreadsSchema = parser((input) => {
+  const data = record(input);
+  return {
+    threads: array(data.threads, threadSchema.parse),
+    nextBefore: nullable(data.nextBefore, number),
+  };
+});
+const projectsResponseSchema = parser((input) => ({
+  projects: array(record(input).projects, (item) => {
+    const data = record(item);
+    return { ...projectSchema.parse(data), role: string(data.role) };
+  }),
+}));
+const embedMeSchema = parser((input) => {
+  const data = record(input);
+  return { user: publicUserSchema.parse(data.user), kind: literal(data.kind, 'embed') };
+});
+const sessionEvents = ['sign-in', 'sign-out'] as const;
+const sessionMessageSchema = parser((input) => ({
+  type: oneOf(record(input).type, sessionEvents),
+}));
+const threadIdPattern = /^[\w-]{1,120}$/;
+const systemModes = ['light', 'dark'] as const;
+const parentMessageSchema = parser((input) => {
+  const data = record(input);
+  return {
+    type: string(data.type, { max: 60 }),
+    ...(data.theme !== undefined ? { theme: themeOverridesSchema.parse(data.theme) } : {}),
+    ...(data.url !== undefined ? { url: string(data.url, { max: 1500 }) } : {}),
+    ...(data.threadId !== undefined
+      ? { threadId: string(data.threadId, { regex: threadIdPattern }) }
+      : {}),
+    ...(data.systemMode !== undefined ? { systemMode: oneOf(data.systemMode, systemModes) } : {}),
+    ...(data.context !== undefined ? { context: contextSchema.parse(data.context) } : {}),
+    ...(data.found !== undefined ? { found: boolean(data.found) } : {}),
+    ...(data.threadIds !== undefined
+      ? {
+          threadIds: array(data.threadIds, (item) => string(item, { regex: threadIdPattern }), {
+            max: maxPins,
+          }),
+        }
+      : {}),
+  };
+});
 const connectionStore = createConnectionStore(
   `feedback-embed:${projectId}:${parentOrigin}`,
   location.origin,
@@ -96,9 +152,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
   const [mini, setMini] = useState(false);
   const [showPins, setShowPins] = useState(false);
   const [connection, setAuth] = useState(connectionStore.read);
-  const [sessionUser, setSessionUser] = useState<z.infer<typeof publicUserSchema> | null>(
-    initialUser,
-  );
+  const [sessionUser, setSessionUser] = useState<User | null>(initialUser);
   const [verified, setVerified] = useState(false);
   const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(boot.initialConnecting || connectRequested);
@@ -117,14 +171,14 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
   const [projectName, setProjectName] = useState(boot.project?.name ?? 'Feedback');
   const [theme, setTheme] = useState<Theme>(boot.project?.theme ?? defaultTheme);
   const [systemMode, setSystemMode] = useState<'light' | 'dark' | null>(null);
-  const [overrides, setOverrides] = useState<z.infer<typeof themeOverridesSchema>>({});
+  const [overrides, setOverrides] = useState<ThemeOverrides>({});
   const [page, setPage] = useState('');
   const [matchedAnchors, setMatchedAnchors] = useState<{ url: string; threadIds: string[] }>({
     url: '',
     threadIds: [],
   });
   const [screen, setScreen] = useState<'list' | 'selecting' | 'compose' | 'thread'>('list');
-  const [context, setContext] = useState<z.infer<typeof contextSchema> | null>(null);
+  const [context, setContext] = useState<Context | null>(null);
   const [threads, setThreads, cachedThreads] = useMutationState<Thread[]>([]);
   const [activeDetail, setActiveDetail, cachedDetail] = useMutationState<Thread | null>(null);
   const [nextBefore, setNextBefore] = useState<number | null>(null);
@@ -192,9 +246,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
     if (checkingSession.current || document.hidden) return;
     checkingSession.current = true;
     try {
-      const response = z
-        .object({ user: publicUserSchema, kind: z.literal('embed') })
-        .parse(await request('/api/me', { headers: embedHeaders }));
+      const response = embedMeSchema.parse(await request('/api/me', { headers: embedHeaders }));
       if (mounted.current) {
         setCookieStatus('available');
         setSessionUser((previous) =>
@@ -228,13 +280,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
         shouldFetchProjects ? api('/api/projects') : Promise.resolve(null),
       ]);
       if (current !== version.current) return;
-      const data = z
-        .object({
-          threads: z.array(threadSchema),
-          jobs: z.array(publicJobSchema).default([]),
-          nextBefore: z.number().nullable(),
-        })
-        .parse(list);
+      const data = threadPageSchema.parse(list);
       const ids = cachedThreads.current
         .filter(
           (thread) =>
@@ -250,9 +296,9 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
           const criteria = new URLSearchParams(query);
           criteria.set('ids', batch.join(','));
           criteria.set('jobs', '0');
-          return z
-            .object({ threads: z.array(threadSchema) })
-            .parse(await api(`/api/projects/${projectId}/threads?${criteria.toString()}`)).threads;
+          return threadBatchSchema.parse(
+            await api(`/api/projects/${projectId}/threads?${criteria.toString()}`),
+          ).threads;
         }),
       );
       if (current !== version.current) return;
@@ -273,9 +319,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
         if (threadChanged || jobsChanged) {
           const detailResponse = await api(`/api/threads/${currentActiveId}`);
           if (current !== version.current) return;
-          latest = z
-            .object({ thread: threadSchema, jobs: z.array(publicJobSchema) })
-            .parse(detailResponse);
+          latest = threadDetailSchema.parse(detailResponse);
         }
       }
       const mergedThreads = latest
@@ -294,8 +338,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
       setJobs(mergedJobs);
       if (projects !== null) {
         lastProjectsFetch.current = Date.now();
-        const own = z
-          .object({ projects: z.array(projectSchema.extend({ role: z.string() })) })
+        const own = projectsResponseSchema
           .parse(projects)
           .projects.find((item) => item.id === projectId);
         setRole(own?.role ?? 'viewer');
@@ -320,7 +363,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
     try {
       channel = new BroadcastChannel('feedback-session');
       channel.addEventListener('message', (event: MessageEvent<unknown>) => {
-        const parsed = z.object({ type: z.enum(['sign-in', 'sign-out']) }).safeParse(event.data);
+        const parsed = sessionMessageSchema.safeParse(event.data);
         if (!parsed.success) return;
         if (parsed.data.type === 'sign-in') {
           if (!authenticated.current) void checkSession();
@@ -478,9 +521,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
     void api(`/api/threads/${activeId}`)
       .then((result) => {
         if (current !== detailVersion.current || activeIdRef.current !== activeId) return;
-        const latest = z
-          .object({ thread: threadSchema, jobs: z.array(publicJobSchema) })
-          .parse(result);
+        const latest = threadDetailSchema.parse(result);
         const thread = newestThread(latest.thread, [
           cachedDetail.current,
           ...cachedThreads.current,
@@ -507,24 +548,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
   }, [auth, activeId, api, cachedDetail, cachedThreads, setActiveDetail, setJobs, setThreads]);
   const receive = useEffectEvent((event: MessageEvent<unknown>) => {
     if (!boundedMessage(event.data)) return;
-    const result = z
-      .object({
-        type: z.string().max(60),
-        theme: themeOverridesSchema.optional(),
-        url: z.string().max(1500).optional(),
-        threadId: z
-          .string()
-          .regex(/^[\w-]{1,120}$/)
-          .optional(),
-        systemMode: z.enum(['light', 'dark']).optional(),
-        context: contextSchema.optional(),
-        found: z.boolean().optional(),
-        threadIds: z
-          .array(z.string().regex(/^[\w-]{1,120}$/))
-          .max(maxPins)
-          .optional(),
-      })
-      .safeParse(event.data);
+    const result = parentMessageSchema.safeParse(event.data);
     if (!result.success) return;
     const data = result.data;
     if (data.type === 'feedback:anchors-found' && data.url === page && data.threadIds)
@@ -793,7 +817,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
   const workKeys = useRef(new Map<string, string>());
   const acceptThread = (result: unknown, created = false) => {
     if (currentContext.current !== mutationContext) return null;
-    const received = z.object({ thread: threadSchema }).parse(result).thread;
+    const received = threadEnvelopeSchema.parse(result).thread;
     const thread = newestThread(received, [cachedDetail.current, ...cachedThreads.current]);
     version.current++;
     detailVersion.current++;
@@ -810,9 +834,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
   };
   const acceptJob = (result: unknown) => {
     if (currentContext.current !== mutationContext) return null;
-    const response = z
-      .object({ job: publicJobSchema, thread: threadSchema.optional() })
-      .parse(result);
+    const response = jobEnvelopeSchema.parse(result);
     if (response.thread) acceptThread({ thread: response.thread });
     const job = newestJob(response.job, cachedJobs.current);
     version.current++;
@@ -1137,12 +1159,7 @@ function Toolbar({ boot }: { boot: ToolbarBootContext }) {
                       void api(`/api/projects/${projectId}/threads?${params.toString()}`)
                         .then((result) => {
                           if (current !== version.current) return;
-                          const page = z
-                            .object({
-                              threads: z.array(threadSchema),
-                              nextBefore: z.number().nullable(),
-                            })
-                            .parse(result);
+                          const page = olderThreadsSchema.parse(result);
                           loadedPages.current = true;
                           setNextBefore(page.nextBefore);
                           setThreads((previous) => [

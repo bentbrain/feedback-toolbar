@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot } from 'lucide-react';
-import { z } from 'zod';
 import { toast } from 'sonner';
+import { parser, record, string } from '../../lib/validate.js';
 import { formInput, messageOf, request } from '../../ui.js';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
@@ -11,9 +11,14 @@ import { Empty } from '../../components/empty.js';
 import { Person } from '../../components/person.js';
 
 import { agentListSchema } from '../models.js';
-import type { ProjectWithRole } from '../models.js';
+import type { AgentCredential, ProjectWithRole } from '../models.js';
 import { Field, Step } from '../fields.js';
 import { useProject } from '../project-layout.js';
+
+const tokenEnvelopeSchema = parser((input) => ({ token: string(record(input).token) }));
+const credentialsEnvelopeSchema = parser((input) => ({
+  credentials: agentListSchema.parse(record(input).credentials),
+}));
 
 function Agents({
   project,
@@ -21,7 +26,7 @@ function Agents({
   onReload,
 }: {
   project: ProjectWithRole;
-  agents: z.infer<typeof agentListSchema>;
+  agents: AgentCredential[];
   onReload: () => Promise<void>;
 }) {
   const [credential, setCredential] = useState('');
@@ -126,7 +131,7 @@ function Agents({
                     body: { name: formInput(form, 'name') },
                   })
                     .then((result) => {
-                      setCredential(z.object({ token: z.string() }).parse(result).token);
+                      setCredential(tokenEnvelopeSchema.parse(result).token);
                       return onReload();
                     })
                     .catch((failure: unknown) => toast.error(messageOf(failure)))
@@ -174,9 +179,9 @@ export default function AgentsRoute() {
   const query = useQuery({
     queryKey: ['credentials', project.id],
     queryFn: async ({ signal }) =>
-      z
-        .object({ credentials: agentListSchema })
-        .parse(await request(`/api/projects/${project.id}/credentials`, { signal })).credentials,
+      credentialsEnvelopeSchema.parse(
+        await request(`/api/projects/${project.id}/credentials`, { signal }),
+      ).credentials,
     enabled: project.role === 'owner',
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,

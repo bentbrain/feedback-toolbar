@@ -97,7 +97,7 @@ const anchorSchema = z
     }),
   })
   .strict();
-export const contextSchema = z
+const contextSchema = z
   .object({
     url: z.url().max(1500),
     viewport: z.object({
@@ -245,26 +245,6 @@ export type Thread = z.infer<typeof threadSchema>;
 export type Credential = z.infer<typeof credentialSchema>;
 export type User = z.infer<typeof publicUserSchema>;
 export type PublicJob = z.infer<typeof publicJobSchema>;
-
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ??
-      character,
-  );
-}
-
-export function installation(project: Project, server: string) {
-  const snippet = `<script defer src="${escapeHtml(server)}/embed.js" data-project="${escapeHtml(project.id)}"></script>`;
-  return {
-    projectId: project.id,
-    server,
-    snippet,
-    module: `import { mountFeedback } from 'feedback-toolbar';\nconst toolbar = mountFeedback({ server: '${server}', projectId: '${project.id}' });`,
-    config: { server, projectId: project.id },
-    csp: { scriptSrc: server, frameSrc: server, connectSrc: server },
-    instructions:
-      'Add the script once to the shared HTML layout. For a JavaScript app, use mountFeedback after the page mounts and call destroy on cleanup. Public configuration contains no credentials.',
-  };
-}
+export type Role = z.infer<typeof roleSchema>;
+export type Member = z.infer<typeof memberSchema>;
+export type Context = z.infer<typeof contextSchema>;

@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import { z } from 'zod';
-import { projectSchema } from '../../shared/models.js';
 import type { Project } from '../../shared/models.js';
+import { projectSchema } from '../lib/schemas.js';
+import { parser, record } from '../lib/validate.js';
 import { formInput, messageOf, request } from '../ui.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
@@ -17,6 +17,10 @@ import {
 } from '../components/ui/dialog.js';
 
 import { Field } from './fields.js';
+
+const createdProjectSchema = parser((input) => ({
+  project: projectSchema.parse(record(input).project),
+}));
 
 export function NewProject({
   open,
@@ -38,7 +42,7 @@ export function NewProject({
     setBusy(true);
     setError('');
     try {
-      const data = z.object({ project: projectSchema }).parse(
+      const data = createdProjectSchema.parse(
         await request('/api/projects', {
           method: 'POST',
           body: {

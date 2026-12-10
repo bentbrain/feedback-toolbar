@@ -1,8 +1,16 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Bot, MessageCircle, X, Sun, Moon, Monitor } from 'lucide-react';
 import { toast } from 'sonner';
-import { defaultTheme, themeSchema } from '../../../shared/models.js';
 import type { Theme } from '../../../shared/models.js';
+import {
+  defaultTheme,
+  themeColorSchema,
+  themeDensitySchema,
+  themeModeSchema,
+  themePlacementSchema,
+  themeRadiusSchema,
+  themeSchema,
+} from '../../lib/schemas.js';
 import { applyTheme, messageOf } from '../../ui.js';
 import { cn } from '../../lib/utils.js';
 import { Button } from '../../components/ui/button.js';
@@ -111,7 +119,7 @@ function Appearance({
               <Tabs
                 value={draft.mode}
                 onValueChange={(value) => {
-                  change({ mode: themeSchema.shape.mode.parse(value) });
+                  change({ mode: themeModeSchema.parse(value) });
                 }}
               >
                 <TabsList className="h-16 w-full gap-2 bg-transparent p-0">
@@ -171,7 +179,7 @@ function Appearance({
                   maxLength={7}
                   className="h-9 font-mono text-xs"
                   onBlur={(event) => {
-                    const next = themeSchema.shape.accent.safeParse(event.target.value);
+                    const next = themeColorSchema.safeParse(event.target.value);
                     if (next.success) change({ accent: next.data });
                     else toast.error('Use a six-digit hex color.');
                   }}
@@ -187,7 +195,7 @@ function Appearance({
                   label: value.slice(0, 1).toUpperCase() + value.slice(1),
                 }))}
                 onChange={(value) => {
-                  change({ radius: themeSchema.shape.radius.parse(value) });
+                  change({ radius: themeRadiusSchema.parse(value) });
                 }}
               />
               <Choice
@@ -198,7 +206,7 @@ function Appearance({
                   label: value.slice(0, 1).toUpperCase() + value.slice(1),
                 }))}
                 onChange={(value) => {
-                  change({ density: themeSchema.shape.density.parse(value) });
+                  change({ density: themeDensitySchema.parse(value) });
                 }}
               />
             </div>
@@ -210,7 +218,7 @@ function Appearance({
                 { value: 'bottom-left', label: 'Bottom left' },
               ]}
               onChange={(value) => {
-                change({ placement: themeSchema.shape.placement.parse(value) });
+                change({ placement: themePlacementSchema.parse(value) });
               }}
             />
             <div className="flex flex-wrap items-center gap-3">

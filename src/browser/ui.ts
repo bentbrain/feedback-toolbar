@@ -1,5 +1,7 @@
-import { z } from 'zod';
+import { parser, record, string } from './lib/validate.js';
 import type { Theme } from '../shared/models.js';
+
+const errorEnvelopeSchema = parser((input) => ({ error: string(record(input).error) }));
 export function rootElement(): HTMLElement {
   const element = document.getElementById('app');
   if (!element) throw new Error('Application root is missing.');
@@ -47,7 +49,7 @@ export async function request(
   });
   const data: unknown = await response.json();
   if (!response.ok) {
-    const error = z.object({ error: z.string() }).safeParse(data);
+    const error = errorEnvelopeSchema.safeParse(data);
     throw new ApiError(
       error.success ? error.data.error : `Request failed (${response.status}).`,
       response.status,

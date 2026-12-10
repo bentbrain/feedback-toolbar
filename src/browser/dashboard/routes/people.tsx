@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { z } from 'zod';
 import { toast } from 'sonner';
+import { parser, record } from '../../lib/validate.js';
 import { formInput, messageOf, request } from '../../ui.js';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
@@ -12,9 +12,13 @@ import { PageHeading, Section } from '../../components/dashboard-ui.js';
 import { Person } from '../../components/person.js';
 
 import { memberListSchema } from '../models.js';
-import type { ProjectWithRole } from '../models.js';
+import type { MemberWithUser, ProjectWithRole } from '../models.js';
 import { Field } from '../fields.js';
 import { useProject } from '../project-layout.js';
+
+const membersEnvelopeSchema = parser((input) => ({
+  members: memberListSchema.parse(record(input).members),
+}));
 
 function People({
   project,
@@ -22,7 +26,7 @@ function People({
   onReload,
 }: {
   project: ProjectWithRole;
-  members: z.infer<typeof memberListSchema>;
+  members: MemberWithUser[];
   onReload: () => Promise<void>;
 }) {
   const [role, setRole] = useState('member');
@@ -141,9 +145,8 @@ export default function PeopleRoute() {
   const query = useQuery({
     queryKey: ['members', project.id],
     queryFn: async ({ signal }) =>
-      z
-        .object({ members: memberListSchema })
-        .parse(await request(`/api/projects/${project.id}/members`, { signal })).members,
+      membersEnvelopeSchema.parse(await request(`/api/projects/${project.id}/members`, { signal }))
+        .members,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });

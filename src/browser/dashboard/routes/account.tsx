@@ -1,25 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
-import { z } from 'zod';
 import { toast } from 'sonner';
+import { array, nullable, oneOf, parser, record, string } from '../../lib/validate.js';
 import { messageOf, request } from '../../ui.js';
 import { Button } from '../../components/ui/button.js';
 import { PageHeading, Section } from '../../components/dashboard-ui.js';
 
-const accountConnectionsSchema = z.object({
-  connections: z.array(
-    z.object({
-      clientId: z.string(),
-      name: z.string().nullable(),
-      kind: z.enum(['embed', 'personal']),
-      parentOrigin: z.string().nullable(),
-    }),
-  ),
-});
+const connectionKinds = ['embed', 'personal'] as const;
+interface AccountConnection {
+  clientId: string;
+  name: string | null;
+  kind: (typeof connectionKinds)[number];
+  parentOrigin: string | null;
+}
+const accountConnectionsSchema = parser<{ connections: AccountConnection[] }>((input) => ({
+  connections: array(record(input).connections, (item) => {
+    const data = record(item);
+    return {
+      clientId: string(data.clientId),
+      name: nullable(data.name, string),
+      kind: oneOf(data.kind, connectionKinds),
+      parentOrigin: nullable(data.parentOrigin, string),
+    };
+  }),
+}));
 
 export default function AccountSecurity() {
-  const [connections, setConnections] = useState<
-    z.infer<typeof accountConnectionsSchema>['connections']
-  >([]);
+  const [connections, setConnections] = useState<AccountConnection[]>([]);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const load = useCallback(async () => {

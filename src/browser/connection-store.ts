@@ -1,13 +1,19 @@
-import { z } from 'zod';
+import { number, parser, record } from './lib/validate.js';
 import {
   connectionSchema,
   ConnectionError,
   exchangeConnection,
   revokeConnection,
-} from '../shared/oauth.js';
+} from './oauth.js';
+import type { Connection } from './oauth.js';
 
-type Connection = z.infer<typeof connectionSchema>;
-const recordSchema = z.object({ connection: connectionSchema, expires: z.number() });
+const recordSchema = parser((input) => {
+  const data = record(input);
+  return {
+    connection: connectionSchema.parse(data.connection),
+    expires: number(data.expires),
+  };
+});
 const prefix = 'feedback-connection:';
 const lifetime = 8 * 60 * 60_000;
 

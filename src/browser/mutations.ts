@@ -1,8 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import { z } from 'zod';
-import { publicJobSchema, threadSchema } from '../shared/models.js';
-import type { Thread } from '../shared/models.js';
+import type { PublicJob, Thread } from '../shared/models.js';
+import { jobEnvelopeSchema } from './lib/schemas.js';
 import { ApiError } from './ui.js';
 
 type MutationRequest = (
@@ -24,9 +23,7 @@ export async function requestWork(
       method: 'POST',
       body: { revision: thread.revision, idempotencyKey },
     });
-    const response = z
-      .object({ job: publicJobSchema, thread: threadSchema.optional() })
-      .parse(result);
+    const response = jobEnvelopeSchema.parse(result);
     keys.delete(identity);
     return response;
   } catch (error) {
@@ -37,9 +34,9 @@ export async function requestWork(
 }
 
 // Async acknowledgements compare against the latest accepted state, not their render's snapshot.
-export function useMutationState<
-  T extends Thread | Thread[] | z.infer<typeof publicJobSchema>[] | null,
->(initial: T): [T, Dispatch<SetStateAction<T>>, RefObject<T>] {
+export function useMutationState<T extends Thread | Thread[] | PublicJob[] | null>(
+  initial: T,
+): [T, Dispatch<SetStateAction<T>>, RefObject<T>] {
   const [state, render] = useState(initial);
   const current = useRef(initial);
   const update = useCallback((next: SetStateAction<T>) => {
@@ -58,13 +55,10 @@ export function newestThread(incoming: Thread, known: (Thread | null)[]): Thread
   );
 }
 
-export function newestJob(
-  incoming: z.infer<typeof publicJobSchema>,
-  known: z.infer<typeof publicJobSchema>[],
-): z.infer<typeof publicJobSchema> {
+export function newestJob(incoming: PublicJob, known: PublicJob[]): PublicJob {
   const previous = known.find((item) => item.id === incoming.id);
   if (!previous) return incoming;
-  const rank = (status: z.infer<typeof publicJobSchema>['status']) =>
+  const rank = (status: PublicJob['status']) =>
     status === 'queued' ? 0 : status === 'running' ? 1 : 2;
   return previous.updatedAt > incoming.updatedAt ||
     (previous.updatedAt === incoming.updatedAt && rank(previous.status) > rank(incoming.status))

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import type { SubmitEvent } from 'react';
 import { ArrowUpRight, Check, Loader2 } from 'lucide-react';
-import { z } from 'zod';
 import { toast } from 'sonner';
-import { defaultTheme, publicUserSchema } from '../../shared/models.js';
+import { defaultTheme, userEnvelopeSchema } from '../lib/schemas.js';
+import { boolean, nullable, oneOf, parser, record, string, url } from '../lib/validate.js';
 import { applyTheme, formInput, messageOf, request } from '../ui.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
@@ -16,6 +16,37 @@ import { Empty } from '../components/empty.js';
 import { createContext, useContext } from 'react';
 import type { Account } from './models.js';
 import { Field } from './fields.js';
+
+const redirectUrlSchema = parser((input) => ({
+  url: url(record(input).url),
+}));
+const configSchema = parser((input) => {
+  const data = record(input);
+  return {
+    demoUrl: string(data.demoUrl),
+    allowSignup: boolean(data.allowSignup),
+    github: boolean(data.github),
+    localPassword: boolean(data.localPassword),
+  };
+});
+const consentKinds = ['embed', 'personal'] as const;
+interface ConsentInfo {
+  kind: (typeof consentKinds)[number];
+  projectName: string | null;
+  parentOrigin: string | null;
+  authorized: boolean;
+  denied: boolean;
+}
+const consentSchema = parser<ConsentInfo>((input) => {
+  const data = record(input);
+  return {
+    kind: oneOf(data.kind, consentKinds),
+    projectName: nullable(data.projectName, string),
+    parentOrigin: nullable(data.parentOrigin, string),
+    authorized: boolean(data.authorized),
+    denied: boolean(data.denied),
+  };
+});
 
 const SessionContext = createContext<{
   user: Account;
@@ -57,7 +88,7 @@ function Auth({
         password: formInput(form, 'password'),
         ...(signup ? { name: formInput(form, 'name') } : {}),
       };
-      const result = z.object({ user: publicUserSchema }).parse(
+      const result = userEnvelopeSchema.parse(
         await request(`/api/auth/${signup ? 'sign-up/email' : 'sign-in/email'}`, {
           method: 'POST',
           body: input,
@@ -92,7 +123,7 @@ function Auth({
                   body: { provider: 'github', callbackURL: window.location.href },
                 })
                   .then((data) => {
-                    const response = z.object({ url: z.url() }).parse(data);
+                    const response = redirectUrlSchema.parse(data);
                     const destination = new URL(response.url);
                     if (destination.origin !== 'https://github.com')
                       throw new Error('Invalid GitHub sign-in URL.');
@@ -191,7 +222,7 @@ function Consent({
   onLogout: () => void;
   grant: string;
 }) {
-  const [info, setInfo] = useState<z.infer<typeof consentSchema> | null>(null);
+  const [info, setInfo] = useState<ConsentInfo | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -308,14 +339,6 @@ function Consent({
     </div>
   );
 }
-const consentSchema = z.object({
-  kind: z.enum(['embed', 'personal']),
-  projectName: z.string().nullable(),
-  parentOrigin: z.string().nullable(),
-  authorized: z.boolean(),
-  denied: z.boolean(),
-});
-
 function broadcastSession(type: 'sign-in' | 'sign-out') {
   try {
     const channel = new BroadcastChannel('feedback-session');
@@ -355,17 +378,10 @@ export function SessionBoundary() {
         request('/api/config'),
         request('/api/me').catch(() => null),
       ]);
-      const data = z
-        .object({
-          demoUrl: z.string(),
-          allowSignup: z.boolean(),
-          github: z.boolean(),
-          localPassword: z.boolean(),
-        })
-        .parse(configRaw);
+      const data = configSchema.parse(configRaw);
       setConfig(data);
       if (meRaw !== null) {
-        const parsed = z.object({ user: publicUserSchema }).safeParse(meRaw);
+        const parsed = userEnvelopeSchema.safeParse(meRaw);
         if (parsed.success) {
           setUser(parsed.data.user);
           broadcastSession('sign-in');
@@ -384,9 +400,7 @@ export function SessionBoundary() {
       void request('/api/auth/get-session')
         .then((session) => {
           if (!active) return;
-          setUser(
-            session === null ? null : z.object({ user: publicUserSchema }).parse(session).user,
-          );
+          setUser(session === null ? null : userEnvelopeSchema.parse(session).user);
         })
         .catch(() => {
           /* A network outage retains the current screen until the next check. */

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { installation } from '../../../shared/models.js';
+import { installation } from '../../../shared/installation.js';
 import { messageOf } from '../../ui.js';
 import { Button } from '../../components/ui/button.js';
 import { Textarea } from '../../components/ui/textarea.js';

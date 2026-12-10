@@ -136,6 +136,10 @@ function Toolbar() {
     expires: number;
   } | null>(null);
   const version = useRef(0);
+  const detailVersion = useRef(0);
+  const lastProjectsFetch = useRef(0);
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeId;
   const active =
     activeDetail?.id === activeId ? activeDetail : threads.find((thread) => thread.id === activeId);
   const resolvedTheme = useMemo(
@@ -152,6 +156,8 @@ function Toolbar() {
   const latestAuth = useRef(connection);
   const latestSession = useRef(sessionUser);
   latestSession.current = sessionUser;
+  const authenticated = useRef(Boolean(auth));
+  authenticated.current = Boolean(auth);
   const api = useCallback(
     async (path: string, options: { method?: string; body?: unknown } = {}) => {
       if (latestSession.current) return request(path, { ...options, headers: embedHeaders });
@@ -164,107 +170,184 @@ function Toolbar() {
     },
     [],
   );
-  const refresh = useCallback(async () => {
-    if (!auth) return;
-    const current = ++version.current;
-    const query = new URLSearchParams({ status: 'open', origin: parentOrigin });
-    const [list, projects, currentThread] = await Promise.all([
-      api(`/api/projects/${projectId}/threads?${query.toString()}`),
-      api('/api/projects'),
-      activeId ? api(`/api/threads/${activeId}`) : Promise.resolve(null),
-    ]);
-    if (current !== version.current) return;
-    const data = z
-      .object({
-        threads: z.array(threadSchema),
-        jobs: z.array(publicJobSchema),
-        nextBefore: z.number().nullable(),
-      })
-      .parse(list);
-    const latest = currentThread
-      ? z.object({ thread: threadSchema, jobs: z.array(publicJobSchema) }).parse(currentThread)
-      : null;
-    if (latest) {
-      data.threads = data.threads.map((thread) =>
-        thread.id === latest.thread.id ? latest.thread : thread,
-      );
-      data.jobs = [...data.jobs.filter((job) => job.threadId !== latest.thread.id), ...latest.jobs];
-    }
-    const ids = cachedThreads.current
-      .filter(
-        (thread) =>
-          new URL(thread.context.url).origin === parentOrigin &&
-          !data.threads.some((fresh) => fresh.id === thread.id),
-      )
-      .map((thread) => thread.id);
-    const batches = Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) =>
-      ids.slice(index * 50, index * 50 + 50),
-    );
-    const retained = await Promise.all(
-      batches.map(async (batch) => {
-        const criteria = new URLSearchParams(query);
-        criteria.set('ids', batch.join(','));
-        return z
-          .object({ threads: z.array(threadSchema) })
-          .parse(await api(`/api/projects/${projectId}/threads?${criteria.toString()}`)).threads;
-      }),
-    );
-    if (current !== version.current) return;
-    if (latest) setActiveDetail(latest.thread);
-    setThreads([...data.threads, ...retained.flat()]);
-    if (!loadedPages.current) setNextBefore(data.nextBefore);
-    setJobs(data.jobs);
-    const own = z
-      .object({ projects: z.array(projectSchema.extend({ role: z.string() })) })
-      .parse(projects)
-      .projects.find((item) => item.id === projectId);
-    setRole(own?.role ?? 'viewer');
-    setVerified(Boolean(own));
-    setVerifiedUserId(own ? (auth.user?.id ?? null) : null);
-    if (own) {
-      setTheme(own.theme);
-      setConnecting(false);
-    }
-  }, [auth, api, activeId, cachedThreads, setActiveDetail, setJobs, setThreads]);
+  const checkingSession = useRef(false);
+  const mounted = useRef(true);
   useEffect(() => {
-    let cancelled = false;
-    let checking = false;
-    const check = async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        const response = z
-          .object({ user: publicUserSchema, kind: z.literal('embed') })
-          .parse(await request('/api/me', { headers: embedHeaders }));
-        if (!cancelled) {
-          setCookieStatus('available');
-          setSessionUser((previous) =>
-            previous?.id === response.user.id && previous.name === response.user.name
-              ? previous
-              : response.user,
-          );
-        }
-      } catch (failure) {
-        if (!cancelled) {
-          setSessionUser(null);
-          setCookieStatus(
-            failure instanceof ApiError && failure.status === 401 ? 'unavailable' : 'blocked',
-          );
-        }
-      } finally {
-        checking = false;
-      }
-    };
-    void check();
-    const timer = setInterval(() => void check(), 5000);
-    const focus = () => void check();
-    window.addEventListener('focus', focus);
+    mounted.current = true;
     return () => {
-      cancelled = true;
-      clearInterval(timer);
-      window.removeEventListener('focus', focus);
+      mounted.current = false;
     };
   }, []);
+  const checkSession = useCallback(async () => {
+    if (checkingSession.current || document.hidden) return;
+    checkingSession.current = true;
+    try {
+      const response = z
+        .object({ user: publicUserSchema, kind: z.literal('embed') })
+        .parse(await request('/api/me', { headers: embedHeaders }));
+      if (mounted.current) {
+        setCookieStatus('available');
+        setSessionUser((previous) =>
+          previous?.id === response.user.id && previous.name === response.user.name
+            ? previous
+            : response.user,
+        );
+      }
+    } catch (failure) {
+      if (mounted.current) {
+        setSessionUser(null);
+        setCookieStatus(
+          failure instanceof ApiError && failure.status === 401 ? 'unavailable' : 'blocked',
+        );
+      }
+    } finally {
+      checkingSession.current = false;
+    }
+  }, []);
+  const refresh = useCallback(
+    async (options: { includeProjects?: boolean } = {}) => {
+      if (!auth || document.hidden) return;
+      const current = ++version.current;
+      const query = new URLSearchParams({ status: 'open', origin: parentOrigin, events: '0' });
+      const shouldFetchProjects =
+        options.includeProjects === true ||
+        lastProjectsFetch.current === 0 ||
+        Date.now() - lastProjectsFetch.current >= 30_000;
+      const [list, projects] = await Promise.all([
+        api(`/api/projects/${projectId}/threads?${query.toString()}`),
+        shouldFetchProjects ? api('/api/projects') : Promise.resolve(null),
+      ]);
+      if (current !== version.current) return;
+      const data = z
+        .object({
+          threads: z.array(threadSchema),
+          jobs: z.array(publicJobSchema).default([]),
+          nextBefore: z.number().nullable(),
+        })
+        .parse(list);
+      const ids = cachedThreads.current
+        .filter(
+          (thread) =>
+            new URL(thread.context.url).origin === parentOrigin &&
+            !data.threads.some((fresh) => fresh.id === thread.id),
+        )
+        .map((thread) => thread.id);
+      const batches = Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) =>
+        ids.slice(index * 50, index * 50 + 50),
+      );
+      const retained = await Promise.all(
+        batches.map(async (batch) => {
+          const criteria = new URLSearchParams(query);
+          criteria.set('ids', batch.join(','));
+          criteria.set('jobs', '0');
+          return z
+            .object({ threads: z.array(threadSchema) })
+            .parse(await api(`/api/projects/${projectId}/threads?${criteria.toString()}`)).threads;
+        }),
+      );
+      if (current !== version.current) return;
+      const nextThreads = [...data.threads, ...retained.flat()];
+      const currentActiveId = activeIdRef.current;
+      let latest: { thread: Thread; jobs: Work[] } | null = null;
+      if (currentActiveId) {
+        const listThread = nextThreads.find((thread) => thread.id === currentActiveId);
+        const cached = cachedDetail.current;
+        const threadChanged =
+          !listThread || cached?.id !== currentActiveId || listThread.revision > cached.revision;
+        const jobSignature = (items: Work[]) =>
+          items
+            .filter((job) => job.threadId === currentActiveId)
+            .map((job) => `${job.id}:${job.status}:${job.updatedAt}`)
+            .join('|');
+        const jobsChanged = jobSignature(data.jobs) !== jobSignature(cachedJobs.current);
+        if (threadChanged || jobsChanged) {
+          const detailResponse = await api(`/api/threads/${currentActiveId}`);
+          if (current !== version.current) return;
+          latest = z
+            .object({ thread: threadSchema, jobs: z.array(publicJobSchema) })
+            .parse(detailResponse);
+        }
+      }
+      const mergedThreads = latest
+        ? nextThreads.map((thread) =>
+            thread.id === latest.thread.id ? newestThread(latest.thread, [thread]) : thread,
+          )
+        : nextThreads;
+      const mergedJobs = latest
+        ? [...data.jobs.filter((job) => job.threadId !== latest.thread.id), ...latest.jobs]
+        : data.jobs;
+      if (latest?.thread.id === activeIdRef.current) {
+        setActiveDetail(newestThread(latest.thread, [cachedDetail.current]));
+      }
+      setThreads(mergedThreads);
+      if (!loadedPages.current) setNextBefore(data.nextBefore);
+      setJobs(mergedJobs);
+      if (projects !== null) {
+        lastProjectsFetch.current = Date.now();
+        const own = z
+          .object({ projects: z.array(projectSchema.extend({ role: z.string() })) })
+          .parse(projects)
+          .projects.find((item) => item.id === projectId);
+        setRole(own?.role ?? 'viewer');
+        setVerified(Boolean(own));
+        setVerifiedUserId(own ? (auth.user?.id ?? null) : null);
+        if (own) {
+          setTheme(own.theme);
+          setConnecting(false);
+        }
+      }
+    },
+    [auth, api, cachedDetail, cachedJobs, cachedThreads, setActiveDetail, setJobs, setThreads],
+  );
+  useEffect(() => {
+    void checkSession();
+    const recheck = () => {
+      if (!document.hidden && !authenticated.current) void checkSession();
+    };
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel('feedback-session');
+      channel.addEventListener('message', (event: MessageEvent<unknown>) => {
+        const parsed = z.object({ type: z.enum(['sign-in', 'sign-out']) }).safeParse(event.data);
+        if (!parsed.success) return;
+        if (parsed.data.type === 'sign-in') {
+          if (!authenticated.current) void checkSession();
+        } else if (latestSession.current) {
+          version.current++;
+          detailVersion.current++;
+          lastProjectsFetch.current = 0;
+          latestSession.current = null;
+          setSessionUser(null);
+          setCookieStatus('unavailable');
+          setVerified(false);
+          setVerifiedUserId(null);
+          loadedPages.current = false;
+          setNextBefore(null);
+          setThreads([]);
+          setJobs([]);
+          setActiveDetail(null);
+        }
+      });
+    } catch {
+      /* BroadcastChannel may be unavailable in restricted contexts. */
+    }
+    return () => {
+      window.removeEventListener('focus', recheck);
+      document.removeEventListener('visibilitychange', recheck);
+      channel?.close();
+    };
+  }, [checkSession, setActiveDetail, setJobs, setThreads]);
+  useEffect(() => {
+    if (cookieStatus !== 'blocked') return;
+    const retry = window.setInterval(() => {
+      void checkSession();
+    }, 5000);
+    return () => {
+      window.clearInterval(retry);
+    };
+  }, [checkSession, cookieStatus]);
   useEffect(() => {
     send({
       type: 'feedback:visibility',
@@ -316,31 +399,102 @@ function Toolbar() {
     });
   }, [expanded, mini, selecting, error, selectionUnavailable]);
   useEffect(() => {
-    if (!auth) return;
+    if (!auth) {
+      lastProjectsFetch.current = 0;
+      return;
+    }
     const fail = (failure: unknown) => {
       setVerified(false);
-      if (
+      lastProjectsFetch.current = 0;
+      if (failure instanceof ApiError && [401, 403].includes(failure.status)) {
+        lastProjectsFetch.current = 0;
+        if (latestSession.current) {
+          latestSession.current = null;
+          setSessionUser(null);
+          setCookieStatus(failure.status === 401 ? 'unavailable' : 'blocked');
+        } else {
+          connectionStore.clear();
+          latestAuth.current = null;
+          setAuth(null);
+        }
+        setThreads([]);
+        setJobs([]);
+        setActiveDetail(null);
+      } else if (
         !latestSession.current &&
-        (!connectionStore.read() ||
-          (failure instanceof ConnectionError && failure.terminal) ||
-          (failure instanceof ApiError && [401, 403].includes(failure.status)))
+        (!connectionStore.read() || (failure instanceof ConnectionError && failure.terminal))
       ) {
+        lastProjectsFetch.current = 0;
         connectionStore.clear();
         latestAuth.current = null;
         setAuth(null);
         setThreads([]);
         setJobs([]);
+        setActiveDetail(null);
       }
       setError(messageOf(failure));
     };
-    void refresh().catch(fail);
-    const timer = setInterval(() => void refresh().catch(fail), 5000);
+    if (!document.hidden) void refresh().catch(fail);
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh().catch(fail);
+    }, 5000);
+    const onActive = () => {
+      if (!document.hidden) void refresh({ includeProjects: true }).catch(fail);
+    };
+    window.addEventListener('focus', onActive);
+    document.addEventListener('visibilitychange', onActive);
     const counter = version;
     return () => {
       clearInterval(timer);
+      window.removeEventListener('focus', onActive);
+      document.removeEventListener('visibilitychange', onActive);
       counter.current++;
     };
-  }, [auth, refresh, page, setJobs, setThreads]);
+  }, [auth, refresh, page, setActiveDetail, setJobs, setThreads]);
+  useEffect(() => {
+    if (!auth || !activeId) {
+      detailVersion.current++;
+      return;
+    }
+    const listThread = cachedThreads.current.find((thread) => thread.id === activeId);
+    const cached = cachedDetail.current;
+    if (
+      cached?.id === activeId &&
+      (listThread === undefined || listThread.revision <= cached.revision)
+    ) {
+      return;
+    }
+    const current = ++detailVersion.current;
+    void api(`/api/threads/${activeId}`)
+      .then((result) => {
+        if (current !== detailVersion.current || activeIdRef.current !== activeId) return;
+        const latest = z
+          .object({ thread: threadSchema, jobs: z.array(publicJobSchema) })
+          .parse(result);
+        const thread = newestThread(latest.thread, [
+          cachedDetail.current,
+          ...cachedThreads.current,
+        ]);
+        setActiveDetail(thread);
+        setThreads((previous) =>
+          previous.map((item) => (item.id === thread.id ? newestThread(thread, [item]) : item)),
+        );
+        setJobs((previous) => {
+          const other = previous.filter((job) => job.threadId !== thread.id);
+          const existing = previous.filter((job) => job.threadId === thread.id);
+          const updated = latest.jobs.map((job) => newestJob(job, existing));
+          return [...other, ...updated];
+        });
+      })
+      .catch((failure: unknown) => {
+        if (current !== detailVersion.current || activeIdRef.current !== activeId) return;
+        setError(messageOf(failure));
+      });
+    const counter = detailVersion;
+    return () => {
+      counter.current++;
+    };
+  }, [auth, activeId, api, cachedDetail, cachedThreads, setActiveDetail, setJobs, setThreads]);
   const receive = useEffectEvent((event: MessageEvent<unknown>) => {
     if (!boundedMessage(event.data)) return;
     const result = z
@@ -385,10 +539,14 @@ function Toolbar() {
       data.systemMode
     )
       setSystemMode(data.systemMode);
-    if (data.type === 'feedback:connect' && !auth) setConnecting(true);
+    if (data.type === 'feedback:connect' && !auth) {
+      setConnecting(true);
+      void checkSession();
+    }
     if (data.type === 'feedback:configure') {
       setConfigured(true);
       version.current++;
+      detailVersion.current++;
       cachedThreads.current = [];
       setActiveDetail(null);
       setOverrides(data.theme ?? {});
@@ -400,6 +558,7 @@ function Toolbar() {
     }
     if (data.type === 'feedback:navigation') {
       version.current++;
+      detailVersion.current++;
       cachedThreads.current = [];
       setActiveDetail(null);
       setPage(data.url ?? '');
@@ -537,6 +696,8 @@ function Toolbar() {
   };
   const signOut = async () => {
     version.current++;
+    detailVersion.current++;
+    lastProjectsFetch.current = 0;
     cachedThreads.current = [];
     try {
       if (sessionUser) await request('/api/auth/sign-out', { method: 'POST', body: {} });
@@ -628,6 +789,7 @@ function Toolbar() {
     const received = z.object({ thread: threadSchema }).parse(result).thread;
     const thread = newestThread(received, [cachedDetail.current, ...cachedThreads.current]);
     version.current++;
+    detailVersion.current++;
     const exists = cachedThreads.current.some((item) => item.id === thread.id);
     cachedThreads.current = exists
       ? cachedThreads.current.map((item) => (item.id === thread.id ? thread : item))
@@ -647,6 +809,7 @@ function Toolbar() {
     if (response.thread) acceptThread({ thread: response.thread });
     const job = newestJob(response.job, cachedJobs.current);
     version.current++;
+    detailVersion.current++;
     setJobs((previous) =>
       previous.some((item) => item.id === job.id)
         ? previous.map((item) => (item.id === job.id ? job : item))
@@ -957,9 +1120,14 @@ function Toolbar() {
                     size="sm"
                     onClick={() => {
                       const current = ++version.current;
-                      void api(
-                        `/api/projects/${projectId}/threads?status=open&before=${nextBefore}&origin=${encodeURIComponent(parentOrigin)}`,
-                      )
+                      const params = new URLSearchParams({
+                        status: 'open',
+                        before: String(nextBefore),
+                        origin: parentOrigin,
+                        events: '0',
+                        jobs: '0',
+                      });
+                      void api(`/api/projects/${projectId}/threads?${params.toString()}`)
                         .then((result) => {
                           if (current !== version.current) return;
                           const page = z

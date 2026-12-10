@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { z } from 'zod';
 import { toast } from 'sonner';
@@ -134,20 +134,26 @@ function People({
 }
 
 export default function PeopleRoute() {
-  const { project, refresh } = useProject();
+  const { project } = useProject();
+  const client = useQueryClient();
   const query = useQuery({
     queryKey: ['members', project.id],
     queryFn: async ({ signal }) =>
       z
         .object({ members: memberListSchema })
         .parse(await request(`/api/projects/${project.id}/members`, { signal })).members,
-
-    refetchInterval: 10_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
   useEffect(() => {
     if (query.error) toast.error(messageOf(query.error));
   }, [query.error]);
   return (
-    <People key={project.id} project={project} members={query.data ?? []} onReload={refresh} />
+    <People
+      key={project.id}
+      project={project}
+      members={query.data ?? []}
+      onReload={() => client.invalidateQueries({ queryKey: ['members', project.id] })}
+    />
   );
 }

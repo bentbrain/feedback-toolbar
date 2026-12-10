@@ -38,10 +38,23 @@ export default function FeedbackRoute() {
     setFeedbackSearch: setSearch,
   } = useProject();
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
+  useEffect(() => {
+    if (!search) {
+      setDebouncedSearch('');
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [search]);
   const workKeys = useRef(new Map<string, string>());
   const { feedback, detail, threads, jobs, acceptThread, acceptJob } = useFeedback(
     p.id,
-    search,
+    debouncedSearch,
     filter,
     activeId,
   );
@@ -70,8 +83,10 @@ export default function FeedbackRoute() {
           <Input
             value={search}
             onChange={(event) => {
+              const next = event.target.value;
               setActiveId(null);
-              setSearch(event.target.value);
+              setSearch(next);
+              if (!next) setDebouncedSearch('');
             }}
             placeholder="Search feedback…"
             aria-label="Search feedback"
@@ -170,21 +185,21 @@ export default function FeedbackRoute() {
         ) : (
           <Empty
             title={
-              search
+              debouncedSearch
                 ? 'No matching feedback'
                 : filter === 'resolved'
                   ? 'No resolved feedback'
                   : 'No feedback'
             }
             description={
-              search
+              debouncedSearch
                 ? 'Try another search.'
                 : filter === 'resolved'
                   ? 'Resolved feedback will appear here.'
                   : 'Select an element on the website to leave feedback.'
             }
           >
-            {!search && filter !== 'resolved' ? (
+            {!debouncedSearch && filter !== 'resolved' ? (
               <Button variant="outline" size="sm" onClick={tryDemo}>
                 Try on the example website <ExternalLink />
               </Button>

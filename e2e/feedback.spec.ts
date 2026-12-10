@@ -565,10 +565,12 @@ test('filtered dashboard reconciles resolved cached rows while preserving loaded
 test('toolbar stays hidden for guests, reuses a later service login, and follows dashboard sign-out', async ({
   page,
 }) => {
+  const email = `${randomUUID()}@example.invalid`;
+  const password = randomUUID();
   await signupFixture(page, {
     name: 'Shared session reviewer',
-    email: `${randomUUID()}@example.invalid`,
-    password: randomUUID(),
+    email,
+    password,
   });
   const project = z.object({ project: projectSchema }).parse(
     await (
@@ -577,7 +579,6 @@ test('toolbar stays hidden for guests, reuses a later service login, and follows
       })
     ).json(),
   ).project;
-  const cookies = await page.context().cookies('http://localhost:44320');
   await page.context().clearCookies();
   await page.goto(`http://localhost:44321/?project=${project.id}`);
   const host = page.locator('[data-feedback-host]');
@@ -588,13 +589,16 @@ test('toolbar stays hidden for guests, reuses a later service login, and follows
     .toBe(true);
   const frame = page.frames().find((frame) => frame.url().includes('/toolbar?'));
   if (!frame) throw new Error('Toolbar frame missing');
-  await page.context().addCookies(cookies);
+  const dashboard = await page.context().newPage();
+  await dashboard.goto('http://localhost:44320/');
+  await dashboard.getByLabel('Email address').fill(email);
+  await dashboard.getByLabel('Password', { exact: true }).fill(password);
+  await dashboard.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(dashboard.getByRole('heading', { name: 'Feedback', exact: true })).toBeVisible();
   await expect(host).toBeVisible({ timeout: 15_000 });
   await frame.getByRole('button', { name: 'Feedback', exact: false }).click();
   await expect(frame.getByRole('button', { name: 'New feedback' })).toBeVisible();
   await expect(frame.getByRole('button', { name: 'Sign in to Feedback' })).toHaveCount(0);
-  const dashboard = await page.context().newPage();
-  await dashboard.goto('http://localhost:44320/');
   await dashboard.getByRole('button', { name: 'Account menu', exact: true }).click();
   await dashboard.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
   await expect(dashboard.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();

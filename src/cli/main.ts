@@ -90,11 +90,25 @@ async function init() {
   const requested =
     options.project ?? (existing?.server === connection.server ? existing.projectId : undefined);
   let project;
-  if (requested)
+  if (requested) {
     project = z
       .object({ project: projectSchema })
       .parse(await connection.api(`/api/projects/${requested}`)).project;
-  else {
+    if (options.accent || options.mode || options.placement)
+      project = z.object({ project: projectSchema }).parse(
+        await connection.api(`/api/projects/${project.id}`, {
+          method: 'PATCH',
+          body: {
+            theme: themeSchema.parse({
+              ...project.theme,
+              ...(options.accent ? { accent: options.accent } : {}),
+              ...(options.mode ? { mode: options.mode } : {}),
+              ...(options.placement ? { placement: options.placement } : {}),
+            }),
+          },
+        }),
+      ).project;
+  } else {
     if (!options.name || !options.origin?.length)
       throw new Error(
         'To create a project, pass --name and at least one --origin. To link one, pass --project.',
@@ -114,21 +128,25 @@ async function init() {
         key,
       }),
     ).project;
+    if (
+      (options.accent && project.theme.accent !== theme.accent) ||
+      (options.mode && project.theme.mode !== theme.mode) ||
+      (options.placement && project.theme.placement !== theme.placement)
+    )
+      project = z.object({ project: projectSchema }).parse(
+        await connection.api(`/api/projects/${project.id}`, {
+          method: 'PATCH',
+          body: {
+            theme: themeSchema.parse({
+              ...project.theme,
+              ...(options.accent ? { accent: options.accent } : {}),
+              ...(options.mode ? { mode: options.mode } : {}),
+              ...(options.placement ? { placement: options.placement } : {}),
+            }),
+          },
+        }),
+      ).project;
   }
-  if (options.accent || options.mode || options.placement)
-    project = z.object({ project: projectSchema }).parse(
-      await connection.api(`/api/projects/${project.id}`, {
-        method: 'PATCH',
-        body: {
-          theme: themeSchema.parse({
-            ...project.theme,
-            ...(options.accent ? { accent: options.accent } : {}),
-            ...(options.mode ? { mode: options.mode } : {}),
-            ...(options.placement ? { placement: options.placement } : {}),
-          }),
-        },
-      }),
-    ).project;
   const info = installation(project, connection.server);
   const installed = options.file
     ? await installHtml(resolve(workspace, options.file), info.snippet)
@@ -204,16 +222,25 @@ async function run() {
   });
   if (!connection.projectId) throw new Error('Link a project with init, or pass --project.');
   if (command === 'doctor') {
-    const project = z
-      .object({ project: projectSchema })
-      .parse(await connection.api(`/api/projects/${connection.projectId}`)).project;
-    const agent = await client({
-      server: connection.server,
-      projectId: project.id,
-      workspace: connection.workspace,
-      agent: true,
-    });
-    await agent.api('/api/me');
+    const projectId = connection.projectId;
+    const checkAgent = async () => {
+      const agent = options.agent
+        ? connection
+        : await client({
+            server: connection.server,
+            projectId,
+            workspace: connection.workspace,
+            agent: true,
+          });
+      await agent.api('/api/me');
+    };
+    const [projectResult, agentResult] = await Promise.allSettled([
+      connection.api(`/api/projects/${projectId}`),
+      checkAgent(),
+    ]);
+    if (projectResult.status === 'rejected') throw projectResult.reason;
+    if (agentResult.status === 'rejected') throw agentResult.reason;
+    const project = z.object({ project: projectSchema }).parse(projectResult.value).project;
     output({
       ok: true,
       server: connection.server,

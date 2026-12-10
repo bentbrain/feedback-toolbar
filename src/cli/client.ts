@@ -147,6 +147,23 @@ export async function client(
     );
   let credential = auth;
   let renewal: Promise<void> | null = null;
+  const maxCacheEntries = 64;
+  const hashToken = (value: string) => createHash('sha256').update(value).digest('hex');
+  let tokenHash = hashToken(credential.token);
+  const cache = new Map<string, { etag: string; body: string }>();
+  let cacheEpoch = 0;
+  const clearCache = () => {
+    cacheEpoch++;
+    cache.clear();
+  };
+  const setCache = (entryKey: string, value: { etag: string; body: string }) => {
+    cache.delete(entryKey);
+    cache.set(entryKey, value);
+    if (cache.size > maxCacheEntries) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+  };
   const api = async (
     path: string,
     request: { method?: string; body?: unknown; key?: string } = {},
@@ -159,29 +176,69 @@ export async function client(
       renewal ??= refreshCredential(server, key)
         .then((next) => {
           credential = next;
+          tokenHash = hashToken(next.token);
         })
         .finally(() => {
           renewal = null;
         });
       await renewal;
     }
-    const response = await fetch(`${server}${path}`, {
-      method: request.method ?? 'GET',
-      headers: {
-        Authorization: `Bearer ${credential.token}`,
-        'Content-Type': 'application/json',
-        ...(request.key ? { 'Idempotency-Key': request.key } : {}),
-      },
-      ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
-      signal: AbortSignal.timeout(30_000),
-      redirect: 'error',
-    });
-    const data: unknown = await response.json();
+    const method = (request.method ?? 'GET').toUpperCase();
+    const isGet = method === 'GET';
+    const hasBody = request.body !== undefined;
+    const url = `${server}${path}`;
+    const cacheKey = `${tokenHash}\0${url}`;
+    const cached = isGet ? cache.get(cacheKey) : undefined;
+    const epoch = cacheEpoch;
+    if (!isGet) clearCache();
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method,
+        headers: {
+          Authorization: `Bearer ${credential.token}`,
+          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+          ...(request.key ? { 'Idempotency-Key': request.key } : {}),
+          ...(cached ? { 'If-None-Match': cached.etag } : {}),
+        },
+        ...(hasBody ? { body: JSON.stringify(request.body) } : {}),
+        signal: AbortSignal.timeout(30_000),
+        redirect: 'error',
+      });
+    } finally {
+      if (!isGet) clearCache();
+    }
+    if (isGet && response.status === 304 && cached) {
+      await response.body?.cancel();
+      if (epoch === cacheEpoch) {
+        const etag = response.headers.get('etag') ?? cached.etag;
+        setCache(cacheKey, { etag, body: cached.body });
+      }
+      const data: unknown = JSON.parse(cached.body);
+      return data;
+    }
+    const text = await response.text();
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch (error) {
+      if (!response.ok) {
+        if (isGet) cache.delete(cacheKey);
+        throw new Error(`Feedback request failed (${response.status}).`);
+      }
+      throw error;
+    }
     if (!response.ok) {
+      if (isGet) cache.delete(cacheKey);
       const result = z.object({ error: z.string() }).safeParse(data);
       throw new Error(
         result.success ? result.data.error : `Feedback request failed (${response.status}).`,
       );
+    }
+    if (isGet && epoch === cacheEpoch) {
+      const etag = response.headers.get('etag');
+      if (etag) setCache(cacheKey, { etag, body: text });
+      else cache.delete(cacheKey);
     }
     return data;
   };

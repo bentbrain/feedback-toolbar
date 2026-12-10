@@ -366,7 +366,7 @@ export function createApp(options: Options) {
   });
 
   app.get('/api/emoji-data/v1/en/:file', (c) => {
-    const response = emojiDataResponse(c.req.param('file'));
+    const response = emojiDataResponse(c.req.param('file'), c.req.raw);
     return c.newResponse(response.body, response);
   });
   app.get('/api/config', (c) =>

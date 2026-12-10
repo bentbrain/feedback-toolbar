@@ -4,6 +4,7 @@ import { retainActiveAssets } from './release-assets.js';
 import { browserAssetSource, localBrowserAssets } from './release-artifacts.js';
 import { dirname } from 'node:path';
 import { originSchema } from '../src/shared/models.js';
+import { emojiDataFiles, emojiDataHeaders } from '../src/server/emoji-data.js';
 
 const api = originSchema.parse(process.env.FEEDBACK_API_ORIGIN ?? 'http://localhost:8787');
 const service = originSchema.parse(process.env.FEEDBACK_URL ?? 'http://localhost:4310');
@@ -58,6 +59,10 @@ if (process.argv.includes('--retain-active')) {
   await retainActiveAssets(`${target}/static/assets`, service, release);
 }
 await copyFile('assets/icon.svg', `${target}/static/icon.svg`);
+await mkdir(`${target}/static/api/emoji-data/v1/en`, { recursive: true });
+for (const { file, contents } of emojiDataFiles()) {
+  await writeFile(`${target}/static/api/emoji-data/v1/en/${file}`, contents);
+}
 if (api === service) throw new Error('The API example and toolbar require separate origins.');
 await writeFile(
   `${target}/config.json`,
@@ -76,6 +81,16 @@ await writeFile(
         {
           src: '/assets/[a-f0-9]{40}/.*',
           headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
+          continue: true,
+        },
+        {
+          src: '/api/emoji-data/v1/en/(?:data\\.json|messages\\.json|license\\.txt)',
+          headers: emojiDataHeaders,
+          continue: true,
+        },
+        {
+          src: '/icon\\.svg',
+          headers: { 'Cache-Control': 'public, max-age=86400' },
           continue: true,
         },
         { handle: 'filesystem' },

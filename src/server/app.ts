@@ -1468,8 +1468,22 @@ export function createApp(options: Options) {
     return c.json({ job: publicJob(cancelled) });
   });
 
-  const html = (title: string, entry: string, css: string, nonce: string) =>
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csp-nonce" content="${nonce}"><title>${title}</title><link rel="stylesheet" href="${assetPrefix}${css}"></head><body><div id="app"></div><script type="module" src="${assetPrefix}${entry}"></script></body></html>`;
+  const escapeHtmlJson = (value: unknown) =>
+    JSON.stringify(value)
+      .replaceAll('<', '\\u003c')
+      .replaceAll('>', '\\u003e')
+      .replaceAll('&', '\\u0026')
+      .replaceAll('\u2028', '\\u2028')
+      .replaceAll('\u2029', '\\u2029');
+  const toolbarHtml = (
+    nonce: string,
+    boot: {
+      stylesHref: string;
+      appHref: string;
+      project: { id: string; name: string; theme: Project['theme'] };
+    },
+  ) =>
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csp-nonce" content="${nonce}"><title>Feedback toolbar</title></head><body><div id="app"></div><script type="application/json" id="feedback-boot">${escapeHtmlJson(boot)}</script><script type="module" src="${assetPrefix}toolbar.js"></script></body></html>`;
   const staticAssets: readonly {
     path: string;
     file: string;
@@ -1541,7 +1555,13 @@ export function createApp(options: Options) {
       const contents = await options.asset(`dist/dashboard/client/dashboard-assets/${file}`);
       const etag = computeEtag(contents);
       c.header('Content-Type', type);
-      c.header('Cache-Control', 'public, max-age=31536000, immutable');
+      // toolbar-ui.js keeps the same name across builds, so only its release-versioned path is immutable.
+      c.header(
+        'Cache-Control',
+        version || file !== 'toolbar-ui.js'
+          ? 'public, max-age=31536000, immutable'
+          : 'public, max-age=0, must-revalidate',
+      );
       c.header('ETag', etag);
       if (matchesIfNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
       return c.body(new Uint8Array(contents));
@@ -1565,7 +1585,13 @@ export function createApp(options: Options) {
       'Content-Security-Policy',
       `default-src 'self'; script-src 'self'; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'self'`,
     );
-    return c.html(html('Feedback toolbar', 'toolbar.js', 'styles.css', nonce));
+    return c.html(
+      toolbarHtml(nonce, {
+        stylesHref: `${assetPrefix}styles.css`,
+        appHref: `${assetPrefix}dashboard-assets/toolbar-ui.js`,
+        project: { id: project.id, name: project.name, theme: project.theme },
+      }),
+    );
   });
   const dashboard = (nonce: string) => options.dashboard?.replaceAll('__FEEDBACK_NONCE__', nonce);
   for (const path of [

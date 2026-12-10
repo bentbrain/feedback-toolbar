@@ -50,6 +50,7 @@ import {
 import type { Work } from './components/common.js';
 import { ConnectionError, deviceConnectionSchema, exchangeConnection } from '../shared/oauth.js';
 import { boundedMessage, maxPins } from './pin-protocol.js';
+import type { ToolbarBootContext } from './toolbar-boot.js';
 
 const parameters = new URLSearchParams(location.search);
 const projectId = parameters.get('project') ?? '';
@@ -82,19 +83,31 @@ const connectionStore = createConnectionStore(
   `feedback-embed:${projectId}:${parentOrigin}`,
   location.origin,
 );
-function Toolbar() {
+function Toolbar({ boot }: { boot: ToolbarBootContext }) {
+  const initialUser = useMemo(() => {
+    const parsed = publicUserSchema.safeParse(boot.initialSession?.user);
+    return parsed.success ? parsed.data : null;
+  }, [boot.initialSession]);
+  const initialCookieStatus =
+    boot.initialSession?.status === 'available' && initialUser
+      ? 'available'
+      : boot.initialSession?.status === 'unavailable' || boot.initialSession?.status === 'blocked'
+        ? boot.initialSession.status
+        : 'checking';
   const [expanded, setExpanded] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [mini, setMini] = useState(false);
   const [showPins, setShowPins] = useState(false);
   const [connection, setAuth] = useState(connectionStore.read);
-  const [sessionUser, setSessionUser] = useState<z.infer<typeof publicUserSchema> | null>(null);
+  const [sessionUser, setSessionUser] = useState<z.infer<typeof publicUserSchema> | null>(
+    initialUser,
+  );
   const [verified, setVerified] = useState(false);
   const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState(connectRequested);
+  const [connecting, setConnecting] = useState(boot.initialConnecting || connectRequested);
   const [cookieStatus, setCookieStatus] = useState<
     'checking' | 'available' | 'unavailable' | 'blocked'
-  >('checking');
+  >(initialCookieStatus);
   const auth = useMemo(
     () =>
       sessionUser && cookieStatus === 'available'
@@ -104,8 +117,8 @@ function Toolbar() {
           : null,
     [sessionUser, connection, cookieStatus],
   );
-  const [projectName, setProjectName] = useState('Feedback');
-  const [theme, setTheme] = useState<Theme>(defaultTheme);
+  const [projectName, setProjectName] = useState(boot.project?.name ?? 'Feedback');
+  const [theme, setTheme] = useState<Theme>(boot.project?.theme ?? defaultTheme);
   const [systemMode, setSystemMode] = useState<'light' | 'dark' | null>(null);
   const [overrides, setOverrides] = useState<z.infer<typeof themeOverridesSchema>>({});
   const [page, setPage] = useState('');
@@ -300,7 +313,7 @@ function Toolbar() {
     [auth, api, cachedDetail, cachedJobs, cachedThreads, setActiveDetail, setJobs, setThreads],
   );
   useEffect(() => {
-    void checkSession();
+    if (initialCookieStatus !== 'available') void checkSession();
     const recheck = () => {
       if (!document.hidden && !authenticated.current) void checkSession();
     };
@@ -338,7 +351,7 @@ function Toolbar() {
       document.removeEventListener('visibilitychange', recheck);
       channel?.close();
     };
-  }, [checkSession, setActiveDetail, setJobs, setThreads]);
+  }, [checkSession, initialCookieStatus, setActiveDetail, setJobs, setThreads]);
   useEffect(() => {
     if (cookieStatus !== 'blocked') return;
     const retry = window.setInterval(() => {
@@ -589,11 +602,8 @@ function Toolbar() {
       if (event.origin !== parentOrigin || event.source !== parent) return;
       receive(event);
     };
-    window.addEventListener('message', handler);
-    return () => {
-      window.removeEventListener('message', handler);
-    };
-  }, []);
+    return boot.subscribeMessages(handler);
+  }, [boot]);
   useEffect(() => {
     if (!pending) return;
     const state = { cancelled: false, checking: false };
@@ -1183,9 +1193,15 @@ function Toolbar() {
     </TooltipProvider>
   );
 }
-const nonce = document.querySelector('meta[name=csp-nonce]')?.getAttribute('content') ?? undefined;
-createRoot(rootElement()).render(
-  <CSPProvider nonce={nonce}>
-    <Toolbar />
-  </CSPProvider>,
-);
+let toolbarMounted = false;
+export function mountToolbar(boot: ToolbarBootContext): void {
+  if (toolbarMounted) return;
+  toolbarMounted = true;
+  const nonce =
+    document.querySelector('meta[name=csp-nonce]')?.getAttribute('content') ?? undefined;
+  createRoot(rootElement()).render(
+    <CSPProvider nonce={nonce}>
+      <Toolbar boot={boot} />
+    </CSPProvider>,
+  );
+}

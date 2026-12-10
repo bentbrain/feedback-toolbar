@@ -167,10 +167,7 @@ export function mountFeedback(options: FeedbackOptions): { destroy(): void } {
       return;
     }
     const rect = marked.getBoundingClientRect();
-    const box = host.getBoundingClientRect();
     highlight.style.display = 'block';
-    highlight.style.left = `${rect.left - box.left}px`;
-    highlight.style.top = `${rect.top - box.top}px`;
     highlight.style.width = `${rect.width}px`;
     highlight.style.height = `${rect.height}px`;
     // The overlay sits in the shadow root but its fixed coordinates are viewport-relative.

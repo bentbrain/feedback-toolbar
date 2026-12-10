@@ -1,4 +1,42 @@
-@import '../styles.css';
+@import '../theme.css';
+@source './**/*.{ts,tsx}';
+@source '../components/**/*.{ts,tsx}';
+
+@layer utilities {
+  .preview-dots {
+    background-image: radial-gradient(var(--border) 0.8px, transparent 0.8px);
+    background-size: 14px 14px;
+  }
+}
+@media (pointer: coarse) {
+  [data-slot='sidebar-menu-button'],
+  [data-slot='select-trigger'],
+  [data-slot='select-item'],
+  [data-slot='dropdown-menu-item'] {
+    min-height: 44px;
+  }
+}
+@media (max-width: 1023px) and (max-height: 500px) {
+  [data-slot='sidebar'][data-mobile] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  [data-mobile] [data-slot='sidebar-content'] {
+    flex: none;
+    overflow-y: visible;
+    padding-bottom: 12px;
+  }
+  [data-mobile] [data-slot='sidebar-header'] {
+    gap: 12px;
+    padding: 12px;
+  }
+  [data-mobile] [data-slot='sidebar-footer'] {
+    padding: 12px;
+  }
+  [data-mobile] [data-slot='sidebar-footer'] > div {
+    padding-top: 8px;
+  }
+}
 
 /*! Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git) GeistMono-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 

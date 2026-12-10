@@ -35,6 +35,10 @@ const assetPayload = new Map<string, Uint8Array>([
     'dist/dashboard/client/dashboard-assets/entry-abc.js',
     Buffer.from(`export function boot(){return "dashboard";}${'// pad\n'.repeat(80)}`),
   ],
+  [
+    'dist/dashboard/client/dashboard-assets/toolbar-ui.js',
+    Buffer.from(`export function mountToolbar(){}${'// pad\n'.repeat(80)}`),
+  ],
   ['dist/dashboard/client/dashboard-assets/font-abc.woff2', Buffer.from('wOF2' + 'x'.repeat(1024))],
 ]);
 
@@ -263,6 +267,14 @@ void test('static assets emit Cache-Control, ETag, 304 on If-None-Match, and too
     },
     {
       path: `/assets/${releaseVersion}/dashboard-assets/entry-abc.js`,
+      cacheControl: 'public, max-age=31536000, immutable',
+    },
+    {
+      path: '/dashboard-assets/toolbar-ui.js',
+      cacheControl: 'public, max-age=0, must-revalidate',
+    },
+    {
+      path: `/assets/${releaseVersion}/dashboard-assets/toolbar-ui.js`,
       cacheControl: 'public, max-age=31536000, immutable',
     },
   ];

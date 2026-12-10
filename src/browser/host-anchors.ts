@@ -34,24 +34,42 @@ export function createHostAnchors(
     if (records.some((record) => record.target !== host && !host.contains(record.target)))
       schedule();
   });
-  window.addEventListener('resize', schedule);
-  observer.observe(document.documentElement, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    characterData: true,
-  });
+  let observing = false;
+  const startObserving = () => {
+    if (observing) return;
+    observing = true;
+    window.addEventListener('resize', schedule);
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+  };
+  const stopObserving = () => {
+    if (!observing) return;
+    observing = false;
+    observer.disconnect();
+    window.removeEventListener('resize', schedule);
+  };
   return {
     update(value: FeedbackAnchors | null) {
       clearTimeout(pending);
+      pending = undefined;
       candidates = value;
       previous = '';
-      match();
+      if (value?.items.length) {
+        startObserving();
+        match();
+      } else {
+        stopObserving();
+        if (value) match();
+      }
     },
     destroy() {
-      observer.disconnect();
+      stopObserving();
       clearTimeout(pending);
-      window.removeEventListener('resize', schedule);
+      pending = undefined;
     },
   };
 }

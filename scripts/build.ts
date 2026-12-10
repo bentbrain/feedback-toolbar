@@ -53,7 +53,7 @@ async function main() {
   };
   await Promise.all([
     build({
-      entryPoints: ['src/browser/toolbar.tsx'],
+      entryPoints: ['src/browser/toolbar-boot.ts'],
       bundle: true,
       outfile: 'dist/toolbar.js',
       platform: 'browser',
@@ -61,8 +61,6 @@ async function main() {
       target: 'es2022',
       sourcemap: true,
       minify: true,
-      plugins: [sonnerCss],
-      define: { 'process.env.NODE_ENV': '"production"' },
     }),
     build({
       entryPoints: ['src/browser/embed.ts'],
@@ -101,6 +99,17 @@ async function main() {
       process.stderr.write(stderr);
     }),
   ]);
+  await build({
+    entryPoints: ['src/browser/toolbar.tsx'],
+    bundle: true,
+    outfile: 'dist/dashboard/client/dashboard-assets/toolbar-ui.js',
+    platform: 'browser',
+    format: 'esm',
+    target: 'es2022',
+    minify: true,
+    plugins: [sonnerCss],
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
   const dashboardAssets = await readdir('dist/dashboard/client/dashboard-assets');
   const fontAsset = findGeistMonoAsset(dashboardAssets);
   await writeFile('dist/styles.css', await buildToolbarStyles(fontAsset));

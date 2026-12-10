@@ -578,11 +578,31 @@ export function createHostPins(shadow: ShadowRoot, open: (threadId: string) => v
     'animationcancel',
   ];
   const mutations = new MutationObserver(schedule);
-  mutations.observe(document.documentElement, { subtree: true, childList: true, attributes: true });
-  window.addEventListener('scroll', schedule, true);
-  window.addEventListener('resize', schedule);
-  document.addEventListener('load', schedule, true);
-  for (const event of motionEvents) document.addEventListener(event, motionEvent, true);
+  let tracking = false;
+  const attachTracking = () => {
+    if (tracking || destroyed) return;
+    tracking = true;
+    mutations.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    });
+    window.addEventListener('scroll', schedule, true);
+    window.addEventListener('resize', schedule);
+    document.addEventListener('load', schedule, true);
+    for (const event of motionEvents) document.addEventListener(event, motionEvent, true);
+  };
+  const detachTracking = () => {
+    if (!tracking) return;
+    tracking = false;
+    clearTimeout(timer);
+    timer = undefined;
+    mutations.disconnect();
+    window.removeEventListener('scroll', schedule, true);
+    window.removeEventListener('resize', schedule);
+    document.removeEventListener('load', schedule, true);
+    for (const event of motionEvents) document.removeEventListener(event, motionEvent, true);
+  };
   return {
     update(items: FeedbackPin[]) {
       if (destroyed) return;
@@ -614,11 +634,13 @@ export function createHostPins(shadow: ShadowRoot, open: (threadId: string) => v
       for (const entry of old.values()) entry.button.remove();
       paint();
       if (entries.length) {
+        attachTracking();
         // Script-created Web Animations have no CSS start event. Inspect the browser's
         // animation registry at low frequency, without querying selectors while idle.
         motionPoll ??= setInterval(detectMotion, 200);
         detectMotion();
       } else {
+        detachTracking();
         clearInterval(motionPoll);
         motionPoll = undefined;
         if (motionFrame !== undefined) cancelAnimationFrame(motionFrame);
@@ -649,11 +671,7 @@ export function createHostPins(shadow: ShadowRoot, open: (threadId: string) => v
       anchors = [];
       relatedTargets.clear();
       entries = [];
-      mutations.disconnect();
-      window.removeEventListener('scroll', schedule, true);
-      window.removeEventListener('resize', schedule);
-      document.removeEventListener('load', schedule, true);
-      for (const event of motionEvents) document.removeEventListener(event, motionEvent, true);
+      detachTracking();
       layer.remove();
       style.remove();
     },

@@ -316,6 +316,16 @@ const consentSchema = z.object({
   denied: z.boolean(),
 });
 
+function broadcastSession(type: 'sign-in' | 'sign-out') {
+  try {
+    const channel = new BroadcastChannel('feedback-session');
+    channel.postMessage({ type });
+    channel.close();
+  } catch {
+    /* BroadcastChannel may be unavailable in restricted contexts. */
+  }
+}
+
 export function SessionBoundary() {
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
@@ -341,6 +351,10 @@ export function SessionBoundary() {
   const [error, setError] = useState('');
   useEffect(() => {
     void (async () => {
+      const [configRaw, meRaw] = await Promise.all([
+        request('/api/config'),
+        request('/api/me').catch(() => null),
+      ]);
       const data = z
         .object({
           demoUrl: z.string(),
@@ -348,21 +362,25 @@ export function SessionBoundary() {
           github: z.boolean(),
           localPassword: z.boolean(),
         })
-        .parse(await request('/api/config'));
+        .parse(configRaw);
       setConfig(data);
-      try {
-        setUser(z.object({ user: publicUserSchema }).parse(await request('/api/me')).user);
-      } catch {
-        /* A new visitor is shown the independent sign-in screen. */
+      if (meRaw !== null) {
+        const parsed = z.object({ user: publicUserSchema }).safeParse(meRaw);
+        if (parsed.success) {
+          setUser(parsed.data.user);
+          broadcastSession('sign-in');
+        }
       }
       setReady(true);
     })().catch((failure: unknown) => {
       setError(messageOf(failure));
     });
   }, []);
+  const signedIn = user !== null;
   useEffect(() => {
     let active = true;
     const check = () => {
+      if (document.hidden) return;
       void request('/api/auth/get-session')
         .then((session) => {
           if (!active) return;
@@ -374,18 +392,28 @@ export function SessionBoundary() {
           /* A network outage retains the current screen until the next check. */
         });
     };
-    const timer = setInterval(check, 60_000);
+    const onVisibility = () => {
+      if (!document.hidden) check();
+    };
+    const timer = signedIn ? setInterval(check, 60_000) : null;
     window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       active = false;
-      clearInterval(timer);
+      if (timer !== null) clearInterval(timer);
       window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [signedIn]);
+  const signIn = (account: Account) => {
+    setUser(account);
+    broadcastSession('sign-in');
+  };
   const logout = () =>
     void request('/api/auth/sign-out', { method: 'POST', body: {} })
       .then(() => {
         setUser(null);
+        broadcastSession('sign-out');
       })
       .catch((failure: unknown) => toast.error(messageOf(failure)));
   return (
@@ -397,7 +425,7 @@ export function SessionBoundary() {
         <Empty title="Loading…" symbol={<Loader2 className="animate-spin" />} />
       ) : !user ? (
         <Auth
-          onSignIn={setUser}
+          onSignIn={signIn}
           allowSignup={config.allowSignup}
           github={config.github}
           localPassword={config.localPassword}

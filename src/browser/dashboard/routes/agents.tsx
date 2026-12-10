@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot } from 'lucide-react';
 import { z } from 'zod';
 import { toast } from 'sonner';
@@ -167,18 +167,27 @@ function Agents({
 }
 
 export default function AgentsRoute() {
-  const { project, refresh } = useProject();
+  const { project } = useProject();
+  const client = useQueryClient();
   const query = useQuery({
-    queryKey: ['agents', project.id],
+    queryKey: ['credentials', project.id],
     queryFn: async ({ signal }) =>
       z
         .object({ credentials: agentListSchema })
         .parse(await request(`/api/projects/${project.id}/credentials`, { signal })).credentials,
     enabled: project.role === 'owner',
-    refetchInterval: 10_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
   useEffect(() => {
     if (query.error) toast.error(messageOf(query.error));
   }, [query.error]);
-  return <Agents key={project.id} project={project} agents={query.data ?? []} onReload={refresh} />;
+  return (
+    <Agents
+      key={project.id}
+      project={project}
+      agents={query.data ?? []}
+      onReload={() => client.invalidateQueries({ queryKey: ['credentials', project.id] })}
+    />
+  );
 }

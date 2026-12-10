@@ -33,7 +33,7 @@ export async function request(
   )
     throw new Error('Invalid feedback API path.');
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
     ...options.headers,
   };
   if (options.token) headers.Authorization = `Bearer ${options.token}`;

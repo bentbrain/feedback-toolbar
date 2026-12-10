@@ -70,12 +70,30 @@ interface DashboardState {
   user: Account;
   saveProject: (input: unknown) => Promise<void>;
   tryDemo: () => void;
-  refresh: () => Promise<void>;
   openNewProject: () => void;
   feedbackFilter: string;
   setFeedbackFilter: (filter: string) => void;
   feedbackSearch: string;
   setFeedbackSearch: (search: string) => void;
+}
+function FallbackOpenBadge({
+  projectId,
+  unfilteredFeedbackActive,
+}: {
+  projectId: string;
+  unfilteredFeedbackActive: boolean;
+}) {
+  // Share the cache key when FeedbackRoute is already fetching the unfiltered 'all' list.
+  const { threads } = useFeedback(projectId, '', 'all', null, {
+    enabled: !unfilteredFeedbackActive,
+    refetchInterval: 30_000,
+  });
+  const count = threads.filter((thread) => thread.status === 'open').length;
+  return count ? (
+    <Badge variant="secondary" className="ml-auto text-[9px]">
+      {count}
+    </Badge>
+  ) : null;
 }
 const DashboardContext = createContext<DashboardState | null>(null);
 export function useDashboard() {
@@ -114,12 +132,12 @@ function DashboardContent() {
     queryFn: async ({ signal }) =>
       z.object({ projects: projectListSchema }).parse(await request('/api/projects', { signal }))
         .projects,
-    refetchInterval: 10_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
   const projects = projectQuery.data ?? [];
   const p = projects.find((item) => item.id === selected) ?? projects[0];
   const projectId = p?.id ?? '';
-  const { threads } = useFeedback(projectId, '', 'all', null);
   const ready = !projectQuery.isPending;
   const failure = projectQuery.error;
   useEffect(() => {
@@ -128,13 +146,13 @@ function DashboardContent() {
   useEffect(() => {
     if (projectId) localStorage.setItem('feedback-project-v1', projectId);
   }, [projectId]);
-  const refresh = async () => {
-    await client.invalidateQueries();
+  const refreshProjects = async () => {
+    await client.invalidateQueries({ queryKey: ['projects'] });
   };
   const saveProject = async (input: unknown) => {
     if (!p) return;
     await request(`/api/projects/${p.id}`, { method: 'PATCH', body: input });
-    await refresh();
+    await refreshProjects();
   };
   const tryDemo = () => {
     if (!p) return;
@@ -184,11 +202,23 @@ function DashboardContent() {
                     >
                       <Icon />
                       <span>{label}</span>
-                      {id === 'feedback' &&
-                      threads.filter((thread) => thread.status === 'open').length ? (
-                        <Badge variant="secondary" className="ml-auto text-[9px]">
-                          {threads.filter((thread) => thread.status === 'open').length}
-                        </Badge>
+                      {id === 'feedback' && p ? (
+                        p.openThreadCount !== undefined ? (
+                          p.openThreadCount ? (
+                            <Badge variant="secondary" className="ml-auto text-[9px]">
+                              {p.openThreadCount}
+                            </Badge>
+                          ) : null
+                        ) : (
+                          <FallbackOpenBadge
+                            projectId={projectId}
+                            unfilteredFeedbackActive={
+                              view === 'feedback' &&
+                              feedbackFilter === 'all' &&
+                              feedbackSearch === ''
+                            }
+                          />
+                        )
                       ) : null}
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -286,7 +316,6 @@ function DashboardContent() {
                 user,
                 saveProject,
                 tryDemo,
-                refresh,
                 feedbackFilter,
                 setFeedbackFilter,
                 feedbackSearch,
@@ -308,7 +337,7 @@ function DashboardContent() {
         onCreated={async (next) => {
           setSelected(next.id);
           changeView('install');
-          await refresh();
+          await refreshProjects();
           toast.success('Project created.');
         }}
       />

@@ -8,7 +8,7 @@ import { request } from './ui.js';
 
 const pageSchema = z.object({
   threads: z.array(threadSchema),
-  jobs: z.array(publicJobSchema),
+  jobs: z.array(publicJobSchema).default([]),
   nextBefore: z.number().nullable(),
 });
 const detailSchema = z.object({ thread: threadSchema, jobs: z.array(publicJobSchema) });
@@ -31,16 +31,21 @@ export function useFeedback(
   search: string,
   filter: string,
   activeId: string | null,
+  options: { enabled?: boolean; refetchInterval?: number | false } = {},
 ) {
   const client = useQueryClient();
+  const enabled = (options.enabled ?? true) && !!projectId;
   const listKey = ['feedback', projectId, search, filter];
   const detailKey = ['thread', projectId, activeId];
   const feedback = useInfiniteQuery<FeedbackPage, Error, FeedbackData, string[], number | null>({
     queryKey: listKey,
     queryFn: async ({ pageParam, signal }) => {
-      const params = new URLSearchParams({ q: search });
+      const params = new URLSearchParams({ q: search, events: '0' });
       if (filter !== 'all') params.set('status', filter);
-      if (pageParam !== null) params.set('before', String(pageParam));
+      if (pageParam !== null) {
+        params.set('before', String(pageParam));
+        params.set('jobs', '0');
+      }
       const page = pageSchema.parse(
         await request(`/api/projects/${projectId}/threads?${params}`, { signal }),
       );
@@ -55,10 +60,11 @@ export function useFeedback(
     },
     initialPageParam: null,
     getNextPageParam: (page) => page.nextBefore,
-    enabled: !!projectId,
+    enabled,
     // Keep results across filters/searches, but never across projects.
     placeholderData: (previous, query) => (query?.queryKey[1] === projectId ? previous : undefined),
-    refetchInterval: 10_000,
+    refetchInterval: options.refetchInterval ?? 10_000,
+    refetchIntervalInBackground: false,
   });
   const detail = useQuery({
     queryKey: detailKey,
@@ -70,8 +76,9 @@ export function useFeedback(
         jobs: incoming.jobs.map((job) => newestJob(job, previous?.jobs ?? [])),
       };
     },
-    enabled: !!projectId && !!activeId,
+    enabled: enabled && !!activeId,
     refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
   });
   const threads = feedback.data?.pages.flatMap((page) => page.threads) ?? [];
   const summaryRevision = threads.find((thread) => thread.id === activeId)?.revision;
@@ -101,8 +108,11 @@ export function useFeedback(
     const known = client
       .getQueriesData<FeedbackData>({ queryKey: ['feedback', projectId] })
       .flatMap(([, data]) => data?.pages.flatMap((page) => page.threads) ?? []);
+    const previousStatus =
+      previous?.thread.status ?? known.find((item) => item.id === received.id)?.status;
     // List entries are summaries, so they must never enter the full-detail cache.
     const thread = newestThread(received, [previous?.thread ?? null]);
+    const statusChanged = previousStatus !== undefined && previousStatus !== thread.status;
     client.setQueryData<Detail>(key, { thread, jobs: previous?.jobs ?? [] });
     client.setQueriesData<FeedbackData>(
       { queryKey: ['feedback', projectId] },
@@ -118,8 +128,15 @@ export function useFeedback(
         },
     );
     if (known.some((item) => item.id === thread.id && item.revision > thread.revision))
-      void client.invalidateQueries({ queryKey: key });
-    void client.invalidateQueries({ queryKey: ['feedback', projectId] });
+      void client.invalidateQueries({ queryKey: key, refetchType: 'active' });
+    if (statusChanged) {
+      void Promise.all([
+        client.invalidateQueries({ queryKey: ['feedback', projectId], refetchType: 'active' }),
+        client.invalidateQueries({ queryKey: ['projects'], refetchType: 'active' }),
+      ]);
+    } else {
+      void client.invalidateQueries({ queryKey: ['feedback', projectId], refetchType: 'none' });
+    }
   };
   const acceptJob = async (result: unknown) => {
     const response = z
@@ -148,8 +165,8 @@ export function useFeedback(
         },
     );
     void Promise.all([
-      client.invalidateQueries({ queryKey: ['feedback', projectId] }),
-      client.invalidateQueries({ queryKey: key }),
+      client.invalidateQueries({ queryKey: ['feedback', projectId], refetchType: 'none' }),
+      client.invalidateQueries({ queryKey: key, refetchType: 'none' }),
     ]);
     return job;
   };

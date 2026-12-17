@@ -158,3 +158,5 @@ Style isolation protects rendering, not secrets from a malicious website or brow
 Before opening a deployment to users, exercise GitHub sign-in on its actual domain, check a toolbar-to-agent round trip, and test database recovery using your Cloudflare account's backup/Time Travel facilities. CI and an independent code review do not replace those deployment checks. Keep deployment and OAuth secrets in GitHub and platform secret stores, and rotate them when access changes.
 
 MIT licensed. Contributions should go through pull requests.
+
+<!-- docs-only CI probe -->

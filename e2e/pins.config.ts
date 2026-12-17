@@ -7,6 +7,6 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: 'list',
-  use: { baseURL: 'http://localhost:44330', trace: 'off', screenshot: 'only-on-failure' },
+  use: { baseURL: 'http://localhost:24330', trace: 'off', screenshot: 'only-on-failure' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });

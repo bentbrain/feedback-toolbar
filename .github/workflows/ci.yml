@@ -11,9 +11,42 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded pull request runs are cancelled; runs on main and other events always finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Classify changed files
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Pull requests that change only Markdown or the license skip browser tests.
+          # Every other event runs everything.
+          if [ "$EVENT" != pull_request ]; then
+            echo 'code=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The pull request merge commit's first parent is the current base.
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          printf '%s\n' "$changed"
+          if grep -qvE '(\.md|^LICENSE)$' <<< "$changed"; then
+            echo 'code=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'code=false' >> "$GITHUB_OUTPUT"
+          fi
+
   quality:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -55,9 +88,15 @@ jobs:
         run: bun audit --audit-level=high
 
   browser:
-    name: Browser tests
+    name: Browser tests (${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,11 +109,11 @@ jobs:
           bun-version: '1.4.5'
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps chromium webkit
-      - run: bun run build && bun run test:e2e
+      - run: bun run build && bun run test:e2e --shard=${{ matrix.shard }}/4
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: browser-failures
+          name: browser-failures-${{ matrix.shard }}
           path: test-results/
           retention-days: 3
 
@@ -157,19 +196,25 @@ jobs:
   gate:
     name: Required checks
     if: always()
-    needs: [quality, browser, codeql, dependencies, secrets]
+    needs: [changes, quality, browser, codeql, dependencies, secrets]
     runs-on: ubuntu-latest
     steps:
       - name: Verify all gates
         env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
           QUALITY: ${{ needs.quality.result }}
           BROWSER: ${{ needs.browser.result }}
           CODEQL: ${{ needs.codeql.result }}
           DEPENDENCIES: ${{ needs.dependencies.result }}
           SECRETS: ${{ needs.secrets.result }}
         run: |
+          test "$CHANGES" = success
           test "$QUALITY" = success
-          test "$BROWSER" = success
+          if [ "$BROWSER" != success ]; then
+            test "$BROWSER" = skipped
+            test "$CODE_CHANGED" = false
+          fi
           test "$CODEQL" = success
           test "$SECRETS" = success
           test "$DEPENDENCIES" = success || test "$DEPENDENCIES" = skipped

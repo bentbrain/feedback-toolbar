@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
     data: { name: 'Alex', email: `${randomUUID()}@example.invalid`, password: randomUUID() },
   });
   const response = await page.request.post('/api/projects', {
-    data: { name: 'Navigation test', origins: ['http://localhost:44321'] },
+    data: { name: 'Navigation test', origins: ['http://localhost:24321'] },
   });
   const { project } = z.object({ project: projectSchema }).parse(await response.json());
   for (const status of ['open', 'resolved']) {
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
       data: {
         body: `${status} conversation`,
         context: {
-          url: 'http://localhost:44321/',
+          url: 'http://localhost:24321/',
           viewport: { width: 1280, height: 800 },
           deployment: null,
           anchor: {
@@ -184,6 +184,8 @@ test('thread detail keeps the newest work when an older run is absent from the l
     dialog.getByRole('button', { name: 'Send remaining feedback', exact: true }),
   ).toBeDisabled();
   await expect(dialog.getByText('Ready for review', { exact: true })).toBeHidden();
+  // A background detail refresh can still be inside the handler; finish it before the context closes.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('a newer list summary cannot replace full detail after a delayed reply', async ({ page }) => {

@@ -137,7 +137,7 @@ bun run check
 bun audit --audit-level=high
 ```
 
-`bun run check` runs formatting, strict typed ESLint, TypeScript, Knip, authorization/concurrency tests, a real local Workers/D1 integration, the build, Playwright browser flows in Chromium and WebKit (iPhone 13), and a Worker bundle check. Browser tests exercise shared browser sessions, scoped toolbar authorization, element selection, pins, reactions, work requests, result delivery, theming, and host-style isolation. The browser tests start the built service (`dist/server.js`) with a temporary data directory. The main suite uses ports 24320 and 24321 (set `FEEDBACK_E2E_PORT` to move the pair), and the pin suite uses 24330 and 24331. `bun run test:e2e:pins` runs the pin suite alone.
+`bun run check` runs formatting, strict typed ESLint, TypeScript, Knip, authorization/concurrency tests, a real local Workers/D1 integration, the build, Playwright browser flows in Chromium and WebKit (iPhone 13), and a Worker bundle check. Browser tests exercise shared browser sessions, scoped toolbar authorization, element selection, pins, reactions, work requests, result delivery, theming, and host-style isolation. The browser tests start the built service (`dist/server.js`) with a temporary data directory. The main suite needs ports 24320 and 24321 free, and the pin suite needs 24330 and 24331. `bun run test:e2e:pins` runs the pin suite alone.
 
 CI runs the same checks plus `bun run build:vercel`, `bun run deploy:vercel --dry-run`, and the dependency audit. It splits the browser tests across four shards. Pull requests that change only Markdown files or `LICENSE` skip the browser tests.
 

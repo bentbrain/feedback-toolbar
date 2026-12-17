@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
     data: { name: 'Alex', email: `${randomUUID()}@example.invalid`, password: randomUUID() },
   });
   const response = await page.request.post('/api/projects', {
-    data: { name: 'Navigation test', origins: ['http://localhost:44321'] },
+    data: { name: 'Navigation test', origins: ['http://localhost:24321'] },
   });
   const { project } = z.object({ project: projectSchema }).parse(await response.json());
   for (const status of ['open', 'resolved']) {
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
       data: {
         body: `${status} conversation`,
         context: {
-          url: 'http://localhost:44321/',
+          url: 'http://localhost:24321/',
           viewport: { width: 1280, height: 800 },
           deployment: null,
           anchor: {

@@ -4,10 +4,12 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // A fresh real service per test isolates account data and native rate-limit buckets.
+// Fixture ports stay below 32768, outside the ephemeral range Linux and macOS assign to outgoing
+// connections, so a recent client socket cannot hold the port when the next service binds it.
 export const test = base.extend<{ service: boolean }>({
   service: [
     async ({ baseURL }, use) => {
-      const port = process.env.FEEDBACK_E2E_PORT ?? '44320';
+      const port = process.env.FEEDBACK_E2E_PORT ?? '24320';
       if (baseURL !== `http://localhost:${port}`)
         throw new Error('Unexpected browser fixture origin');
       await mkdir('.data', { recursive: true, mode: 0o700 });

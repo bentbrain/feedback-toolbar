@@ -26,7 +26,7 @@ await build({
   bundle: true,
   platform: 'node',
   format: 'esm',
-  target: 'node24',
+  target: 'node26',
   outfile: `${target}/functions/proxy.func/index.mjs`,
   minify: true,
   banner: {
@@ -36,7 +36,7 @@ await build({
 await writeFile(
   `${target}/functions/proxy.func/.vc-config.json`,
   JSON.stringify({
-    runtime: 'nodejs24.x',
+    runtime: 'nodejs26.x',
     handler: 'index.mjs',
     launcherType: 'Nodejs',
     regions: ['syd1'],

@@ -43,7 +43,7 @@ Toggle pins to show up to 256 loaded, open threads on the current page. Feedback
 
 ## Agent-assisted setup
 
-Requires Node 24 or newer and Bun 1.3.14. Use WSL on Windows for the CLI's secure file operations.
+Requires Node 26 or newer and Bun 1.4.5. Use WSL on Windows for the CLI's secure file operations.
 
 ```sh
 bun install --frozen-lockfile

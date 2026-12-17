@@ -101,7 +101,7 @@ if (process.argv.includes('--dry-run')) {
         buildCommand: '',
         installCommand: '',
         outputDirectory: null,
-        nodeVersion: '24.x',
+        nodeVersion: '26.x',
       },
       meta: { githubCommitSha: process.env.GITHUB_SHA ?? 'manual', githubCommitRef: 'main' },
     }),

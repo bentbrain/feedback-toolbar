@@ -211,7 +211,10 @@ jobs:
         run: |
           test "$CHANGES" = success
           test "$QUALITY" = success
-          test "$BROWSER" = success || { test "$BROWSER" = skipped && test "$CODE_CHANGED" = false; }
+          if [ "$BROWSER" != success ]; then
+            test "$BROWSER" = skipped
+            test "$CODE_CHANGED" = false
+          fi
           test "$CODEQL" = success
           test "$SECRETS" = success
           test "$DEPENDENCIES" = success || test "$DEPENDENCIES" = skipped

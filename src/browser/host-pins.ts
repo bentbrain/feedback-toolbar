@@ -53,7 +53,7 @@ interface PinPosition {
   y: number;
 }
 
-function pinPosition(
+export function pinPosition(
   preferred: PinPosition,
   bounds: PinBounds,
   occupied: PinPosition[],

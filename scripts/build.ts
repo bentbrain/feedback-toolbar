@@ -87,7 +87,7 @@ async function main() {
       outbase: 'src',
       platform: 'node',
       format: 'esm',
-      target: 'node24',
+      target: 'node26',
       packages: 'external',
       sourcemap: true,
     }),

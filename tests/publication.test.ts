@@ -296,7 +296,7 @@ void test('real prebuilt output pins the compiled Node proxy to Sydney and prese
   const output = join(directory, '.vercel/output');
   const config = z
     .object({
-      runtime: z.literal('nodejs24.x'),
+      runtime: z.literal('nodejs26.x'),
       handler: z.literal('index.mjs'),
       regions: z.array(z.string()),
     })

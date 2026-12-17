@@ -184,6 +184,8 @@ test('thread detail keeps the newest work when an older run is absent from the l
     dialog.getByRole('button', { name: 'Send remaining feedback', exact: true }),
   ).toBeDisabled();
   await expect(dialog.getByText('Ready for review', { exact: true })).toBeHidden();
+  // A background detail refresh can still be inside the handler; finish it before the context closes.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('a newer list summary cannot replace full detail after a delayed reply', async ({ page }) => {
